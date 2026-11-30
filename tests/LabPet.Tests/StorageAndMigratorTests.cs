@@ -78,17 +78,17 @@ public sealed class StorageAndMigratorTests : IDisposable
     }
 
     [Theory]
-    [InlineData(51, 50_001, true, true, false)]
-    [InlineData(50, 50_001, true, true, false)]
-    [InlineData(51, 50_000, true, true, false)]
-    [InlineData(50, 50_000, false, false, false)]
-    [InlineData(49, 4_000, false, false, false)]
-    [InlineData(51, 50_001, true, true, true)]
-    [InlineData(49, 50_001, true, true, true)]
-    [InlineData(51, 50_000, true, true, true)]
-    [InlineData(50, 50_000, false, false, true)]
-    public async Task GrowthReset_RequiresEitherThresholdAndDurableReceipt(int level, long coins,
-        bool resetLevel, bool resetCoins, bool protectedBefore)
+    [InlineData(51, 50_001, false)]
+    [InlineData(50, 50_001, false)]
+    [InlineData(51, 50_000, false)]
+    [InlineData(50, 50_000, false)]
+    [InlineData(49, 4_000, false)]
+    [InlineData(51, 50_001, true)]
+    [InlineData(49, 50_001, true)]
+    [InlineData(51, 50_000, true)]
+    [InlineData(50, 50_000, true)]
+    public async Task ReleaseUpgrade_PreservesGrowthAndPendingRewards(int level, long coins,
+        bool protectedBefore)
     {
         var profile = new PetProfile { PetName = "이전 모찌", IsOnboardingCompleted = true };
         profile.SoloProgress.Level = level;
@@ -100,68 +100,37 @@ public sealed class StorageAndMigratorTests : IDisposable
         var path = Path.Combine(_tempDir, "profile.json");
         if (protectedBefore)
         {
-            await using var old = new JsonAppDataStore(new StateMigrator(), _tempDir, new Version(0, 3, 15, 0));
+            await using var old = new JsonAppDataStore(new StateMigrator(), _tempDir);
             await old.SaveProfileAsync(profile);
         }
         else
         {
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(profile, ProtocolJson.StorageOptions));
         }
-        var original = await File.ReadAllTextAsync(path);
-        var markerPath = Path.Combine(_tempDir, "profile.protection-v1");
-        var oldMarker = protectedBefore ? await File.ReadAllTextAsync(markerPath) : null;
-
         await using var store = new JsonAppDataStore(new StateMigrator(), _tempDir);
         var migrated = await store.LoadProfileAsync();
-        Assert.Equal("0.3.17", migrated.GrowthResetReceipt);
+        Assert.Null(migrated.GrowthResetReceipt);
         Assert.False(migrated.RequiresGrowthRecovery);
-        Assert.Equal(resetLevel ? 1 : level, migrated.SoloProgress.Level);
-        Assert.Equal(resetCoins ? 0 : coins, migrated.SoloProgress.Coins);
-        Assert.Equal(resetCoins ? 0 : 1, migrated.SoloProgress.PendingGameWagers.Count);
-        Assert.Equal(resetCoins, migrated.SoloProgress.PendingSoloLadderSession is null);
-        Assert.Equal(resetCoins ? 0 : 40, migrated.SoloProgress.PendingKeystrokesForReward);
+        Assert.Equal(level, migrated.SoloProgress.Level);
+        Assert.Equal(coins, migrated.SoloProgress.Coins);
+        Assert.Single(migrated.SoloProgress.PendingGameWagers);
+        Assert.NotNull(migrated.SoloProgress.PendingSoloLadderSession);
+        Assert.Equal(40, migrated.SoloProgress.PendingKeystrokesForReward);
         Assert.Equal(123, migrated.SoloProgress.TotalKeystrokes);
         Assert.Equal(profile.PetId, migrated.PetId);
         Assert.Equal(profile.PetName, migrated.PetName);
         var primary = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
         Assert.DoesNotContain(primary, entry => entry.Key.Contains("receipt", StringComparison.OrdinalIgnoreCase));
 
-        if (oldMarker is not null)
-        {
-            // 원본 교체 뒤 백업과 마커를 갱신하기 전에 종료된 상태를 재현한다.
-            await File.WriteAllTextAsync(path + ".bak", original);
-            await File.WriteAllTextAsync(markerPath, oldMarker);
-            var interrupted = await store.LoadProfileAsync();
-            Assert.Equal("0.3.17", interrupted.GrowthResetReceipt);
-            Assert.Equal(migrated.SoloProgress.Coins, interrupted.SoloProgress.Coins);
-            Assert.NotEqual(oldMarker, await File.ReadAllTextAsync(markerPath));
-        }
-
-        if (resetCoins)
-        {
-            var economy = new PetEconomyService();
-            Assert.False(economy.RefundWager(migrated, "보류 세션", out _));
-            Assert.False(economy.SettleWager(migrated, "보류 세션", 20));
-        }
-
-        var progressionEconomy = new PetEconomyService();
-        progressionEconomy.AddCoins(migrated, 500_000);
-        while (migrated.SoloProgress.Level < 60)
-            Assert.True(progressionEconomy.TryLevelUp(migrated, out _));
-        Assert.True(progressionEconomy.TrySpendCoins(migrated, migrated.SoloProgress.Coins - 200_000));
         await store.SaveProfileAsync(migrated);
         await using var restarted = new JsonAppDataStore(new StateMigrator(), _tempDir);
         var saved = await restarted.LoadProfileAsync();
-        Assert.Equal(60, saved.SoloProgress.Level);
-        Assert.Equal(200_000, saved.SoloProgress.Coins);
-
-        // 검사 전의 원본·백업을 수동 복원해도 별도로 유지한 DPAPI 기록이 우선한다.
-        await File.WriteAllTextAsync(path, original);
-        await File.WriteAllTextAsync(path + ".bak", original);
-        var afterRestore = await restarted.LoadProfileAsync();
-        Assert.Equal("0.3.17", afterRestore.GrowthResetReceipt);
-        Assert.Equal(60, afterRestore.SoloProgress.Level);
-        Assert.Equal(200_000, afterRestore.SoloProgress.Coins);
+        Assert.Null(saved.GrowthResetReceipt);
+        Assert.Equal(level, saved.SoloProgress.Level);
+        Assert.Equal(coins, saved.SoloProgress.Coins);
+        Assert.Single(saved.SoloProgress.PendingGameWagers);
+        Assert.NotNull(saved.SoloProgress.PendingSoloLadderSession);
+        Assert.Equal(40, saved.SoloProgress.PendingKeystrokesForReward);
     }
 
     [Theory]
@@ -172,7 +141,7 @@ public sealed class StorageAndMigratorTests : IDisposable
         var profile = new PetProfile { SoloProgress = new() { Level = 80, Coins = 300_000 } };
         if (protectedBefore)
         {
-            await using var old = new JsonAppDataStore(new StateMigrator(), _tempDir, new Version(0, 3, 15, 0));
+            await using var old = new JsonAppDataStore(new StateMigrator(), _tempDir);
             await old.SaveProfileAsync(profile);
             Assert.Null((await old.LoadProfileAsync()).GrowthResetReceipt);
         }
@@ -181,7 +150,7 @@ public sealed class StorageAndMigratorTests : IDisposable
             await File.WriteAllTextAsync(Path.Combine(_tempDir, "profile.json"),
                 JsonSerializer.Serialize(profile, ProtocolJson.StorageOptions));
         }
-        await using var later = new JsonAppDataStore(new StateMigrator(), _tempDir, new Version(0, 3, 18, 0));
+        await using var later = new JsonAppDataStore(new StateMigrator(), _tempDir);
         var loaded = await later.LoadProfileAsync();
         Assert.Null(loaded.GrowthResetReceipt);
         Assert.Equal(80, loaded.SoloProgress.Level);

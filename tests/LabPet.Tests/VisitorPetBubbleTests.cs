@@ -1065,9 +1065,10 @@ public sealed class VisitorPetBubbleTests
         await WpfTestHost.RunAsync(async () =>
         {
             var order = new VisitorPopupOrder();
+            var clock = new ManualTimeProvider();
             var firstFriend = new FriendEntry { PetId = "first", OwnerName = "유라", PetName = "구름" };
             var secondFriend = new FriendEntry { PetId = "second", OwnerName = "민수", PetName = "모찌" };
-            var first = new VisitorPetWindow(firstFriend, firstFriend.CachedAppearance, meshFactory, audio, social, order)
+            var first = new VisitorPetWindow(firstFriend, firstFriend.CachedAppearance, meshFactory, audio, social, order, bubbleClock: clock)
             {
                 ShowActivated = false,
                 Left = 220,
@@ -1117,9 +1118,12 @@ public sealed class VisitorPetBubbleTests
                 Assert.Equal(secondBounds, second.CurrentBubblePhysicalBounds);
                 Assert.Same(focus, Keyboard.FocusedElement);
 
-                await WaitUntilAsync(() => first.ChatBubbleStack.Items.Count == 1);
-                await FlushUiAsync();
                 var firstCards = (StackPanel)first.FindName("VisitorChatCards");
+                var expandedBounds = first.CurrentBubblePhysicalBounds;
+                clock.Advance(TimeSpan.FromMilliseconds(900));
+                // 스택의 만료 알림 뒤 렌더 우선순위에서 카드와 배치가 갱신된다.
+                await WaitUntilAsync(() => firstCards.Children.Count == 1 && first.CurrentBubblePhysicalBounds != expandedBounds);
+                Assert.Single(first.ChatBubbleStack.Items);
                 Assert.Single(firstCards.Children);
                 Assert.Equal(firstBounds, first.CurrentBubblePhysicalBounds);
                 Assert.Equal(secondBounds, second.CurrentBubblePhysicalBounds);

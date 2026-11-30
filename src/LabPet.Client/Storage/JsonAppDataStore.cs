@@ -20,8 +20,6 @@ public sealed class JsonAppDataStore : IAppDataStore, IAsyncDisposable
     private const string RecoverySettingsFileName = "profile.settings-recovery.json";
     private const string ProtectedProgressProperty = "protectedProgressV1";
     private const string ProtectionVaultFlagProperty = "protected";
-    private const int MigrationResetLevel = 50;
-    private const long MigrationResetCoins = 50_000;
     private const int FileIoMaxAttempts = 5;
     private const int ErrorSharingViolationHResult = unchecked((int)0x80070020);
     private const int ErrorLockViolationHResult = unchecked((int)0x80070021);
@@ -38,32 +36,25 @@ public sealed class JsonAppDataStore : IAppDataStore, IAsyncDisposable
     private readonly AsyncOperationLifetime _operations = new();
     private readonly IStateMigrator _migrator;
     private readonly SemaphoreSlim _ioLock = new(1, 1);
-    private readonly Version? _releaseVersion;
 
     public string DataDirectory { get; }
     internal event EventHandler<PetProfile>? GrowthRecoveryEntered;
 
     internal JsonAppDataStore(IStateMigrator migrator, string? customDataDirectory)
-        : this(migrator, customDataDirectory, typeof(JsonAppDataStore).Assembly.GetName().Version)
     {
+        _migrator = migrator;
+        DataDirectory = string.IsNullOrWhiteSpace(customDataDirectory)
+            ? AppDataPaths.ResolveDefaultDataDirectory()
+            : customDataDirectory;
     }
 
     public JsonAppDataStore(IStateMigrator migrator)
-        : this(migrator, null, typeof(JsonAppDataStore).Assembly.GetName().Version)
+        : this(migrator, null)
     {
         // 외부 스크립트가 앱 DLL을 저장·재암호화 도구로 사용하는 것을 거부한다.
         // 동일 사용자에 의한 DLL 패치나 비공개 리플렉션까지 막는 보안 경계는 아니다.
         if (!ReferenceEquals(System.Reflection.Assembly.GetEntryAssembly(), typeof(JsonAppDataStore).Assembly))
             throw new UnauthorizedAccessException("프로필 저장소는 LabPet 앱에서만 생성할 수 있습니다.");
-    }
-
-    internal JsonAppDataStore(IStateMigrator migrator, string? customDataDirectory, Version? releaseVersion)
-    {
-        _migrator = migrator;
-        _releaseVersion = releaseVersion;
-        DataDirectory = string.IsNullOrWhiteSpace(customDataDirectory)
-            ? AppDataPaths.ResolveDefaultDataDirectory()
-            : customDataDirectory;
     }
 
     public async Task<PetProfile> LoadProfileAsync(CancellationToken cancellationToken = default)
@@ -143,23 +134,22 @@ public sealed class JsonAppDataStore : IAppDataStore, IAsyncDisposable
             profile.ProtectionRevision = Math.Max(source.SnapshotRevision, protectedBackup?.SnapshotRevision ?? 0);
         }
         var requiresSave = NormalizeProfileShell(profile) | NormalizeProfileInvariants(profile);
-        var checkedThisRelease = ApplyGrowthReset(profile, _releaseVersion);
+        bool growthAnomalyDetected;
         lock (profile.GrowthSync)
         {
             var needsAudit = profile.SoloProgress.GrowthAudit is null;
-            var detected = LabPet.Client.Solo.GrowthRateMonitor.Observe(profile, DateTimeOffset.UtcNow);
-            requiresSave |= needsAudit || detected;
-            checkedThisRelease |= detected;
+            growthAnomalyDetected = LabPet.Client.Solo.GrowthRateMonitor.Observe(profile, DateTimeOffset.UtcNow);
+            requiresSave |= needsAudit || growthAnomalyDetected;
         }
         var restoring = useVault || !ReferenceEquals(source, primary) || recoverySession is not null || recoverySettings is not null;
         try
         {
-            if (requiresSave || checkedThisRelease || restoring || source?.RequiresSave == true || source?.HasProtection != true || !vault.Exists)
+            if (requiresSave || restoring || source?.RequiresSave == true || source?.HasProtection != true || !vault.Exists)
             {
                 if (restoring && primary.Profile is null)
                     await ArchiveRejectedProfileAsync(path, ct).ConfigureAwait(false);
                 await SaveProtectedProfileAsync(path, profile, vault.Exists, restoring, ct,
-                    refreshBackupFromCurrent: useVault || checkedThisRelease || recoverySession is not null).ConfigureAwait(false);
+                    refreshBackupFromCurrent: useVault || growthAnomalyDetected || recoverySession is not null).ConfigureAwait(false);
             }
             else if (protectedBackup is null
                      || (profile.GrowthResetReceipt == MigrationResetRelease && protectedBackup.ResetReceipt != MigrationResetRelease)
@@ -256,28 +246,6 @@ public sealed class JsonAppDataStore : IAppDataStore, IAsyncDisposable
         {
             _ioLock.Release();
         }
-    }
-
-    internal static bool ApplyGrowthReset(PetProfile profile, Version? release)
-    {
-        if (release is null || release.Build < 0 || release.ToString(3) != MigrationResetRelease
-            || profile.GrowthResetReceipt == MigrationResetRelease)
-            return false;
-
-        var progress = profile.SoloProgress;
-        if (progress.Level > MigrationResetLevel || progress.Coins > MigrationResetCoins)
-        {
-            progress.Level = SoloProgress.MinLevel;
-            progress.Xp = 0;
-            progress.Coins = 0;
-            progress.PendingGameWagers = [];
-            progress.PendingSoloLadderSession = null;
-            progress.PendingKeystrokesForReward = 0;
-            progress.PendingMouseClicksForReward = 0;
-            progress.PendingUptimeMinutesForReward = 0;
-        }
-        profile.GrowthResetReceipt = MigrationResetRelease;
-        return true;
     }
 
     private static bool SamePet(string? id, string? expectedId) =>

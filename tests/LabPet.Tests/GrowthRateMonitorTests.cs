@@ -12,22 +12,18 @@ public sealed class GrowthRateMonitorTests
     private static readonly DateTimeOffset Now = new(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
 
     [Theory]
-    [InlineData(50, 50000, false)]
-    [InlineData(51, 49999, true)]
-    [InlineData(50, 50001, true)]
-    [InlineData(51, 50001, true)]
-    public void Migration_RequiresEitherThreshold_AndRunsOnce(int level, long coins, bool reset)
+    [InlineData(50, 50000)]
+    [InlineData(51, 49999)]
+    [InlineData(50, 50001)]
+    [InlineData(51, 50001)]
+    public void InitialObservation_PreservesExistingGrowth(int level, long coins)
     {
         var p = new PetProfile();
         p.SoloProgress.Level = level;
         p.SoloProgress.Coins = coins;
-        Assert.True(JsonAppDataStore.ApplyGrowthReset(p, new Version(0, 3, 17)));
-        Assert.Equal(reset ? 1 : level, p.SoloProgress.Level);
-        Assert.Equal(reset ? 0L : coins, p.SoloProgress.Coins);
-        p.SoloProgress.Level = 60;
-        p.SoloProgress.Coins = 60000;
-        Assert.False(JsonAppDataStore.ApplyGrowthReset(p, new Version(0, 3, 17)));
-        Assert.Equal(60000L, p.SoloProgress.Coins);
+        Assert.False(GrowthRateMonitor.Observe(p, Now));
+        Assert.Equal(level, p.SoloProgress.Level);
+        Assert.Equal(coins, p.SoloProgress.Coins);
     }
 
     [Fact]
