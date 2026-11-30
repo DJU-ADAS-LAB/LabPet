@@ -29,7 +29,7 @@ public sealed class FriendLevelDisplayTests
     public void LegacyFriendDoesNotInventLevel()
     {
         var friend = JsonSerializer.Deserialize<FriendEntry>("{}")!;
-        Assert.Equal("레벨 미확인", new FriendListItemViewModel(friend, null, false, false).LevelText);
+        Assert.Equal("Lv.?", new FriendListItemViewModel(friend, null, false, false).LevelText);
     }
 
     [Theory]

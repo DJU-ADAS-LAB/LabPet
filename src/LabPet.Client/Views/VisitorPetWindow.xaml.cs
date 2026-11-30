@@ -482,7 +482,7 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
         _friend = friend;
         var livePeer = _social.DiscoveredPeers.FirstOrDefault(p => string.Equals(p.PetId, friend.PetId, StringComparison.OrdinalIgnoreCase));
         var display = new FriendListItemViewModel(friend, livePeer, false, true);
-        VisitorNameText.Text = $"{display.LevelText} · {display.DisplayTitle}";
+        VisitorNameText.Text = $"{display.DisplayTitle} · {(display.Level is { } level ? $"Lv.{level}" : "Lv.?")}";
         VisitorNameplate.ToolTip = VisitorNameText.Text;
 
         var sig = $"{appearance.SpeciesId}|{appearance.BodyColorHex}|{appearance.AccentColorHex}|{appearance.ExpressionId}|{appearance.HeadAccessoryId}|{appearance.AuraEffectId}";

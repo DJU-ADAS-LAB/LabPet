@@ -134,7 +134,7 @@ public sealed class FriendListItemViewModel
     public int? Level { get; }
     public string LevelText => Level is { } level
         ? $"Lv.{level}" + (IsOnline ? string.Empty : " · 마지막 확인")
-        : "레벨 미확인";
+        : "Lv.?";
 
     public FriendListItemViewModel(
         FriendEntry entry,

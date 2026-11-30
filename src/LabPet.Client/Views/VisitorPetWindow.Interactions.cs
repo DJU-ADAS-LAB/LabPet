@@ -71,7 +71,14 @@ public partial class VisitorPetWindow
 
     private void PositionInteractionOverlay(double left, double top)
     {
-        if (_interactionStrip is null) return;
+        if (_interactionStrip is null || DismissButton.Parent is not Canvas canvas) return;
+        _interactionStrip.Measure(new Size(_interactionStrip.Width, double.PositiveInfinity));
+        var groupHeight = DismissButton.Height + 2 + _interactionStrip.DesiredSize.Height;
+        // 이름표의 RenderTransform까지 반영한 실제 상단보다 버튼 묶음을 위에 둔다.
+        var nameplateTop = VisitorNameplate.TranslatePoint(new Point(), canvas).Y;
+        var maxTop = Math.Max(0, Math.Min(VisitorViewport.ActualHeight, nameplateTop) - groupHeight - 8);
+        top = Math.Clamp(top, 0, maxTop);
+        Canvas.SetTop(DismissButton, top);
         Canvas.SetLeft(_interactionStrip, left - 4);
         Canvas.SetTop(_interactionStrip, top + DismissButton.Height + 2);
     }

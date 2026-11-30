@@ -1028,6 +1028,16 @@ public sealed class VisitorPetBubbleTests
                         Assert.InRange(Canvas.GetTop(dismissButton) + dismissButton.Height,
                             expectedViewport.Height * 0.14, expectedViewport.Height * 0.48);
 
+                        var nameplate = (Border)window.FindName("VisitorNameplate");
+                        var nameText = (TextBlock)window.FindName("VisitorNameText");
+                        Assert.Equal($"{SocialCoordinatorService.FormatDisplayName(friend.OwnerName, friend.PetName)} · Lv.?", nameText.Text);
+                        var canvas = Assert.IsType<Canvas>(dismissButton.Parent);
+                        var strip = Assert.Single(canvas.Children.OfType<StackPanel>());
+                        var nameplateBounds = GetScreenBounds(nameplate);
+                        Assert.True(GetScreenBounds(dismissButton).Bottom < nameplateBounds.Top);
+                        Assert.True(GetScreenBounds(strip).Bottom < nameplateBounds.Top,
+                            $"배율 {scale}에서 플로팅 버튼이 이름표 위에 있어야 합니다.");
+
                         // 3D 캐릭터 발바닥·키보드 앵커 기준으로 네임텍이 뷰포트 하단 위쪽으로 당겨져 내 펫과 동일한 상대 위치에 놓이는지 확인
                         Assert.True(window.NameplateOffsetY < 0.0,
                             $"배율 {scale}에서 방문 펫 네임텍 오프셋이 음수(캐릭터 하단 밀착)여야 합니다. 실제={window.NameplateOffsetY}");
