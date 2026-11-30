@@ -549,8 +549,16 @@ public sealed class GameUiUxAndInviteTests : IAsyncLifetime
                 await WpfTestHost.FlushAsync();
                 Assert.Equal(collapsedSize, card.RenderSize);
                 var originalEntries = vm.QuickOverlayEntries.ToArray();
+                // 레이아웃용 가상 친구가 실제 네트워크 상태 갱신에 의해 제거되지 않도록 분리한다.
+                var friendItems = Assert.Single(Descendants<ItemsControl>(card),
+                    control => ReferenceEquals(control.ItemsSource, vm.QuickOverlayEntries));
+                var friendItemsBinding = System.Windows.Data.BindingOperations.GetBindingBase(
+                    friendItems, ItemsControl.ItemsSourceProperty)!;
+                System.Windows.Data.BindingOperations.ClearBinding(friendItems, ItemsControl.ItemsSourceProperty);
+                var layoutEntries = new System.Collections.ObjectModel.ObservableCollection<QuickOverlayEntry>(originalEntries);
+                friendItems.ItemsSource = layoutEntries;
                 for (var i = 0; i < 20; i++)
-                    vm.QuickOverlayEntries.Add(new QuickOverlayEntry
+                    layoutEntries.Add(new QuickOverlayEntry
                     {
                         PetId = $"layout-{i}", DisplayTitle = $"친구{i} (펫{i})"
                     });
@@ -562,10 +570,16 @@ public sealed class GameUiUxAndInviteTests : IAsyncLifetime
                 Assert.Equal(collapsedSize.Width, card.ActualWidth);
                 Assert.InRange(card.ActualHeight, 1, 280);
                 System.Console.WriteLine($"친구 21명 실측: {card.ActualWidth}x{card.ActualHeight} DIP");
-                foreach (var extra in vm.QuickOverlayEntries.Except(originalEntries).ToArray())
-                    vm.QuickOverlayEntries.Remove(extra);
+                System.Windows.Data.BindingOperations.SetBinding(
+                    friendItems, ItemsControl.ItemsSourceProperty, friendItemsBinding);
+                await WpfTestHost.FlushAsync();
+                friendScroll.InvalidateMeasure();
+                card.InvalidateMeasure();
+                card.UpdateLayout();
                 await WpfTestHost.FlushAsync();
                 Assert.Equal(collapsedSize, card.RenderSize);
+                quickButton = Assert.Single(Descendants<Button>(popup.Child),
+                    button => AutomationName(button) == "눈던지기");
                 var hubButton = Assert.IsType<Button>(page.FindName("SnowballQuickReactionButton"));
                 var visitorMenu = Assert.IsType<Viewport3D>(visit.FindName("VisitorViewport")).ContextMenu;
                 var visitButton = Assert.Single(visitorMenu.Items.OfType<MenuItem>(),

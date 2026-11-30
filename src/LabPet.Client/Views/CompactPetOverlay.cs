@@ -20,15 +20,26 @@ internal static class CompactPetOverlay
         panel.Effect = null;
         panel.UseLayoutRounding = true;
         panel.SnapsToDevicePixels = true;
-        panel.Loaded += (_, _) => Apply(panel);
-        popup.Opened += (_, _) => Apply(panel);
-        // 항목 재생성 때만 갱신하며 타이머나 매 프레임 트리 순회는 사용하지 않는다.
-        foreach (var items in Descendants(panel).OfType<ItemsControl>())
-            items.ItemContainerGenerator.StatusChanged += (_, _) =>
+        var watchedItems = new HashSet<ItemsControl>();
+        panel.Loaded += (_, _) => Refresh();
+        popup.Opened += (_, _) => Refresh();
+        Refresh();
+
+        void Refresh()
+        {
+            // 팝업 로드 전에는 시각 트리에 없던 목록도 한 번만 구독한다.
+            foreach (var items in Descendants(panel).OfType<ItemsControl>())
             {
-                if (items.ItemContainerGenerator.Status == GeneratorStatus.ContainersGenerated)
-                    panel.Dispatcher.BeginInvoke(() => Apply(panel));
-            };
+                if (!watchedItems.Add(items)) continue;
+                items.ItemContainerGenerator.StatusChanged += (_, _) =>
+                {
+                    if (items.ItemContainerGenerator.Status == GeneratorStatus.ContainersGenerated)
+                        panel.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,
+                            () => Apply(panel));
+                };
+            }
+            Apply(panel);
+        }
     }
 
     private static void Apply(Border panel)
