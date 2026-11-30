@@ -31,6 +31,10 @@ public partial class VisitorPetWindow
             new Binding("DataContext.Command") { Source = SnowballMenuItem });
         _snowballOverlayButton.SetBinding(ToolTipProperty,
             new Binding("DataContext.Tooltip") { Source = SnowballMenuItem });
+        _snowballOverlayButton.SetBinding(IsEnabledProperty,
+            new Binding("IsEnabled") { Source = SnowballMenuItem });
+        _greetOverlayButton.SetBinding(ToolTipProperty,
+            new Binding("ToolTip") { Source = PetFriendMenuItem });
         _greetOverlayButton.SetBinding(IsEnabledProperty,
             new Binding("IsEnabled") { Source = PetFriendMenuItem });
         _interactionStrip.Opacity = 0;

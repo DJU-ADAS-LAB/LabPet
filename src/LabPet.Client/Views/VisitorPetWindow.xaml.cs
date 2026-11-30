@@ -432,7 +432,8 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
         {
             var left = Math.Clamp(position.X + 10, 4, Math.Max(4, VisitorViewport.ActualWidth - DismissButton.Width - 4));
             var stripHeight = DismissButton.Height * 3 + 10;
-            var top = Math.Clamp(position.Y - DismissButton.Height, 0,
+            // 종류별 몸체 높이 대신 공통 뷰포트 비율로 버튼 묶음의 높이를 맞춘다.
+            var top = Math.Clamp(VisitorViewport.ActualHeight * 0.25, 0,
                 Math.Max(0, VisitorViewport.ActualHeight - stripHeight));
             Canvas.SetLeft(DismissButton, left);
             Canvas.SetTop(DismissButton, top);
@@ -479,7 +480,10 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
     {
         SnowballMenuItem.DataContext = _snowballs?.ForFriend(friend);
         _friend = friend;
-        VisitorNameText.Text = SocialCoordinatorService.FormatDisplayName(friend.OwnerName, friend.PetName);
+        var livePeer = _social.DiscoveredPeers.FirstOrDefault(p => string.Equals(p.PetId, friend.PetId, StringComparison.OrdinalIgnoreCase));
+        var display = new FriendListItemViewModel(friend, livePeer, false, true);
+        VisitorNameText.Text = $"{display.LevelText} · {display.DisplayTitle}";
+        VisitorNameplate.ToolTip = VisitorNameText.Text;
 
         var sig = $"{appearance.SpeciesId}|{appearance.BodyColorHex}|{appearance.AccentColorHex}|{appearance.ExpressionId}|{appearance.HeadAccessoryId}|{appearance.AuraEffectId}";
         if (sig == _appliedAppearanceSignature)
@@ -1332,6 +1336,7 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
             }
 
             ApplyFriendSleepState(livePeer?.IsSleeping ?? true);
+            VisitorContextMenu_Opened(this, new RoutedEventArgs());
             if (_social.IsInteractionBlocked(_friend.PetId))
             {
                 CloseChatComposer();
@@ -1718,7 +1723,10 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
         var isFocusBlocked = _social.IsInteractionBlocked(_friend.PetId);
 
         PetFriendMenuItem.IsEnabled = !isFocusBlocked && livePeer is not null && !livePeer.RequiresUpdate;
-        PetFriendMenuItem.ToolTip = isFocusBlocked ? FriendOperationErrorCodes.PomodoroFocusMessage : null;
+        PetFriendMenuItem.ToolTip = livePeer is null ? "친구가 오프라인입니다."
+            : isFocusBlocked ? FriendOperationErrorCodes.PomodoroFocusMessage
+            : livePeer.RequiresUpdate ? "상대 앱 업데이트가 필요합니다." : "인사하기";
+        SnowballMenuItem.IsEnabled = livePeer is not null && !livePeer.RequiresUpdate && !isFocusBlocked;
 
         if (isFollowing)
         {

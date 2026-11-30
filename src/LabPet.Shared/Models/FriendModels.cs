@@ -35,6 +35,9 @@ public sealed class FriendEntry
     /// <summary>오프라인 상태에서도 표시할 수 있도록 캐시된 3D 외형.</summary>
     public PetAppearance CachedAppearance { get; set; } = new();
 
+    /// <summary>마지막으로 수신한 친구 레벨. null이면 아직 확인하지 못한 상태.</summary>
+    public int? LastKnownLevel { get; set; }
+
     public const int MinIntimacy = 0;
     public const int MaxIntimacy = 9999;
 

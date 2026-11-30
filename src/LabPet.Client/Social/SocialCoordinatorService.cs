@@ -1094,6 +1094,24 @@ public sealed class SocialCoordinatorService : IAsyncDisposable
 
     private void OnPeersChanged(object? sender, IReadOnlyList<PeerSnapshot> peers)
     {
+        var levelChanged = false;
+        lock (_friendStateLock)
+        {
+            foreach (var friend in _friends)
+            {
+                var peer = peers.FirstOrDefault(p => string.Equals(p.PetId, friend.PetId, StringComparison.OrdinalIgnoreCase));
+                if (peer is null || peer.Level < SoloProgress.MinLevel || peer.Level > SoloProgress.MaxLevel) continue;
+                lock (friend)
+                {
+                    if (friend.LastKnownLevel == peer.Level) continue;
+                    friend.LastKnownLevel = peer.Level;
+                    levelChanged = true;
+                }
+            }
+        }
+        if (levelChanged)
+            _ = ObserveIncomingAsync(async () => { await TrySaveSocialStateAsync().ConfigureAwait(false); });
+
         var localVersion = typeof(SocialCoordinatorService).Assembly.GetName().Version;
         if (localVersion is not null)
         {

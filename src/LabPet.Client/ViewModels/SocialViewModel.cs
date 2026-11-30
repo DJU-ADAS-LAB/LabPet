@@ -131,6 +131,11 @@ public sealed class FriendListItemViewModel
     public bool CanInteract => IsOnline && !RequiresUpdate && !IsFocusBlocked;
     public bool CanToggleVisit => IsVisitingDesktop || !IsFocusBlocked;
 
+    public int? Level { get; }
+    public string LevelText => Level is { } level
+        ? $"Lv.{level}" + (IsOnline ? string.Empty : " · 마지막 확인")
+        : "레벨 미확인";
+
     public FriendListItemViewModel(
         FriendEntry entry,
         PeerSnapshot? livePeer,
@@ -138,6 +143,8 @@ public sealed class FriendListItemViewModel
         bool isVisitingDesktop,
         bool isLocalFocusing = false)
     {
+        var receivedLevel = livePeer?.Level ?? entry.LastKnownLevel;
+        Level = receivedLevel is >= SoloProgress.MinLevel and <= SoloProgress.MaxLevel ? receivedLevel : null;
         Entry = entry;
         EffectiveAppearance = (livePeer?.Appearance ?? entry.CachedAppearance ?? new PetAppearance()).Clone();
         IsOnline = livePeer is not null;

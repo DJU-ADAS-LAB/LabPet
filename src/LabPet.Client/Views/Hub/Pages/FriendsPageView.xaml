@@ -201,6 +201,7 @@
                                                                          Visibility="{Binding ShowsSleepBadge, Converter={StaticResource HubBoolToVis}}" />
                                         </StackPanel>
                                     </DockPanel>
+                                    <TextBlock Text="{Binding LevelText}" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource HubAccentTextBrush}" Margin="0,3,0,0" />
                                     <TextBlock Text="{Binding StatusText}" FontSize="11.5" Foreground="{StaticResource HubTextSecondaryBrush}" Margin="0,2,0,0" />
                                 </StackPanel>
                             </DataTemplate>
@@ -300,6 +301,7 @@
                             </Grid>
                         </Border>
 
+                        <TextBlock Text="{Binding SelectedFriend.LevelText}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource HubAccentTextBrush}" Margin="0,0,0,12" Visibility="{Binding HasSelectedFriend, Converter={StaticResource HubBoolToVis}}" />
                         <TextBlock Text="말풍선 메시지 (최대 100자)" FontWeight="Bold" FontSize="13" Foreground="{StaticResource HubTextPrimaryBrush}" />
                         <DockPanel Margin="0,6,0,12">
                             <Button DockPanel.Dock="Right"
