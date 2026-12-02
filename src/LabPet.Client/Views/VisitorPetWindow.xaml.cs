@@ -205,6 +205,7 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
 
         Closing += OnWindowClosing;
         Closed += OnWindowClosed;
+        PetTopmostGuard.Attach(this);
     }
 
     private void OnBubblePopupOpened(object? sender, EventArgs e)

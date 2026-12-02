@@ -99,6 +99,7 @@ public partial class PetWindow : Window, IMessageBubbleTarget
         _activityState = activityState ?? new SystemActivityStateMonitor(hookSystemEvents: false);
         DataContext = _viewModel;
         CompactPetOverlay.Attach(FriendOverlayCard, FriendOverlayPopup);
+        PetTopmostGuard.Attach(this);
 
         TrayIcon.Icon = CreateTrayIcon();
         TrayIcon.ContextMenu = PetContextMenuFactory.Create(_viewModel, includeStartupAutoRun: true);
@@ -121,14 +122,29 @@ public partial class PetWindow : Window, IMessageBubbleTarget
                 ? area
                 : null;
 
-            return GetFriendOverlayPlacements(
+            // 투명한 창 가장자리 안으로 조금 당기되 실제 네임텍 영역은 침범하지 않는다.
+            var inset = 0.0;
+            if (PetControls.ActualWidth > 0 && PetControls.ActualHeight > 0)
+            {
+                var nameplate = PetControls.TransformToAncestor(PetLayout)
+                    .TransformBounds(new Rect(PetControls.RenderSize));
+                inset = Math.Max(0, Math.Min(24 * dpi.DpiScaleX,
+                    Math.Min(nameplate.Left * dpi.DpiScaleX,
+                        targetSize.Width - nameplate.Right * dpi.DpiScaleX)));
+            }
+            var compactTargetSize = new Size(Math.Max(0, targetSize.Width - inset * 2), targetSize.Height);
+            if (targetBoundsPhysical is { } bounds)
+                targetBoundsPhysical = new Rect(bounds.Left + inset, bounds.Top, compactTargetSize.Width, bounds.Height);
+            var placements = GetFriendOverlayPlacements(
                 popupSize,
-                targetSize,
+                compactTargetSize,
                 dpi,
                 FriendOverlayCard.Margin,
                 messageRowHeight: 0,
                 targetBoundsPhysical,
                 workAreaPhysical);
+            return placements.Select(p => new CustomPopupPlacement(
+                new Point(p.Point.X + inset, p.Point.Y), p.PrimaryAxis)).ToArray();
         };
         SpeechBubblePopup.CustomPopupPlacementCallback = (popupSize, targetSize, _) =>
             GetSpeechBubblePlacements(popupSize, targetSize, VisualTreeHelper.GetDpi(PetLayout));
