@@ -187,8 +187,9 @@ public sealed class FriendInviteAndLadderTests : IDisposable
             hostLan.HandleDiscoveryHello(new DiscoveryHelloPacket { PetId = guestProfile.PetId, OwnerName = "친구", PetName = "몽실", TcpPort = guestLan.BoundTcpPort, AppVersion = "0.2.0" }, IPAddress.Loopback.ToString(), CancellationToken.None);
             guestLan.HandleDiscoveryHello(new DiscoveryHelloPacket { PetId = hostProfile.PetId, OwnerName = "방장", PetName = "모찌", TcpPort = hostLan.BoundTcpPort, AppVersion = "0.2.0" }, IPAddress.Loopback.ToString(), CancellationToken.None);
 
-            var observedReasons = new List<string?>();
-            hostLan.GameEventReceived += (_, e) => observedReasons.Add(e.Payload.InviteReason);
+            // 네트워크 수신 스레드의 추가와 UI 스레드의 검증이 겹쳐도 안전하게 관찰한다.
+            var observedReasons = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+            hostLan.GameEventReceived += (_, e) => observedReasons.Enqueue(e.Payload.InviteReason);
 
             using var hostGames = new CoinGamesViewModel(hostStore, progression, hostSocial);
             using var guestGames = new CoinGamesViewModel(guestStore, progression, guestSocial);
