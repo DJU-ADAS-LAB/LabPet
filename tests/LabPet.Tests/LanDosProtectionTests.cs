@@ -372,12 +372,12 @@ public sealed class LanDosProtectionTests : IDisposable
     }
 
     [Fact]
-    public async Task SnowballService_RejectsStrangerDuplicateStaleAndBurstBeforeDispatcherEnqueue()
+    public async Task SnowballService_RejectsStrangerDuplicateAndBurstBeforeDispatcherEnqueue()
     {
         await WpfTestHost.RunAsync(async () =>
         {
             Directory.CreateDirectory(_tempRoot);
-            var store = new JsonAppDataStore(new StateMigrator(), _tempRoot);
+            await using var store = new JsonAppDataStore(new StateMigrator(), _tempRoot);
             var friendPetId = Guid.NewGuid().ToString("D");
             var strangerPetId = Guid.NewGuid().ToString("D");
             var friendA = new FriendEntry
@@ -410,10 +410,7 @@ public sealed class LanDosProtectionTests : IDisposable
             // 3. 동일 EventId 중복 -> Dispatcher 적재 전 차단
             transport.RaiseSnowball(new SnowballReceivedEventArgs(friendPetId, validId, now));
 
-            // 4. 오래된 타임스탬프(15초 전) -> Dispatcher 적재 전 차단
-            transport.RaiseSnowball(new SnowballReceivedEventArgs(friendPetId, Guid.NewGuid(), now.AddSeconds(-15)));
-
-            // 5. 단기 폭주 5건 -> 버스트 허용 1건만 추가 통과, 나머지 4건은 Dispatcher 전 차단
+            // 4. 단기 폭주 5건 -> 버스트 허용 1건만 추가 통과, 나머지 4건은 Dispatcher 전 차단
             for (var i = 0; i < 5; i++)
             {
                 transport.RaiseSnowball(new SnowballReceivedEventArgs(friendPetId, Guid.NewGuid(), now));
@@ -423,7 +420,101 @@ public sealed class LanDosProtectionTests : IDisposable
             await Dispatcher.CurrentDispatcher.InvokeAsync(static () => { }, DispatcherPriority.Background);
 
             Assert.Equal(2, delivered.Count);
-            Assert.Equal(7, service.RejectedBeforeDispatcherCount);
+            Assert.Equal(6, service.RejectedBeforeDispatcherCount);
+        });
+    }
+
+    [Theory]
+    [InlineData(-60)]
+    [InlineData(-11)]
+    [InlineData(11)]
+    [InlineData(60)]
+    public async Task SnowballService_DisplaysValidatedSnowballDespiteClockSkewAndWallClockChange(int senderOffsetSeconds)
+    {
+        await WpfTestHost.RunAsync(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var clock = new SnowballReceiveTestClock(now);
+            var transport = new StubSocialTransport();
+            using var service = new SnowballInteractionService(transport, Dispatcher.CurrentDispatcher, clock);
+            var delivered = new List<Guid>();
+            service.Received += (_, e) => delivered.Add(e.EventId);
+            var eventId = Guid.NewGuid();
+            transport.RaiseSnowball(new SnowballReceivedEventArgs(Guid.NewGuid().ToString("D"), eventId,
+                now.AddSeconds(senderOffsetSeconds)));
+
+            clock.UtcNow = now.AddHours(1);
+            clock.AdvanceElapsed(TimeSpan.FromSeconds(2));
+            await WpfTestHost.FlushAsync();
+
+            Assert.Equal(new[] { eventId }, delivered);
+            Assert.Equal(0, service.RejectedBeforeDispatcherCount);
+        });
+    }
+
+    [Fact]
+    public async Task SnowballService_DropsLocalDisplayDelayAndDeduplicatesLateRouteDelivery()
+    {
+        await WpfTestHost.RunAsync(async () =>
+        {
+            var clock = new SnowballReceiveTestClock(DateTimeOffset.UtcNow);
+            var transport = new StubSocialTransport();
+            using var service = new SnowballInteractionService(transport, Dispatcher.CurrentDispatcher, clock);
+            var delivered = new List<Guid>();
+            service.Received += (_, e) => delivered.Add(e.EventId);
+            var senderId = Guid.NewGuid().ToString("D");
+            void Receive(Guid eventId) => transport.RaiseSnowball(new SnowballReceivedEventArgs(senderId, eventId, clock.GetUtcNow()));
+
+            var delayed = Guid.NewGuid();
+            Receive(delayed);
+            clock.AdvanceElapsed(TimeSpan.FromSeconds(11));
+            await WpfTestHost.FlushAsync();
+            Assert.Empty(delivered);
+
+            var valid = Guid.NewGuid();
+            Receive(valid);
+            await WpfTestHost.FlushAsync();
+            var routeDelay = TimeSpan.FromSeconds(230);
+            clock.AdvanceElapsed(routeDelay);
+            // 다른 경로에서 새 패킷 시각으로 전달되어도 논리 이벤트 ID는 같다.
+            clock.UtcNow += routeDelay;
+            Receive(valid);
+            Receive(delayed);
+            var next = Guid.NewGuid();
+            Receive(next);
+            await WpfTestHost.FlushAsync();
+
+            Assert.Equal(new[] { valid, next }, delivered);
+            Assert.Equal(2, service.RejectedBeforeDispatcherCount);
+        });
+    }
+
+    [Fact]
+    public async Task SnowballService_ReclaimsExpiredSenderWindowsWhenAtCapacity()
+    {
+        await WpfTestHost.RunAsync(async () =>
+        {
+            var clock = new SnowballReceiveTestClock(DateTimeOffset.UtcNow);
+            var transport = new StubSocialTransport();
+            using var service = new SnowballInteractionService(transport, Dispatcher.CurrentDispatcher, clock);
+            var delivered = new List<Guid>();
+            service.Received += (_, e) => delivered.Add(e.EventId);
+
+            for (var i = 0; i < 256; i++)
+                transport.RaiseSnowball(new SnowballReceivedEventArgs(Guid.NewGuid().ToString("D"), Guid.NewGuid(), clock.GetUtcNow()));
+            await WpfTestHost.FlushAsync();
+            Assert.Equal(256, delivered.Count);
+
+            var newSender = Guid.NewGuid().ToString("D");
+            var newEvent = Guid.NewGuid();
+            transport.RaiseSnowball(new SnowballReceivedEventArgs(newSender, newEvent, clock.GetUtcNow()));
+            Assert.Equal(1, service.RejectedBeforeDispatcherCount);
+
+            clock.AdvanceElapsed(TimeSpan.FromMinutes(5));
+            transport.RaiseSnowball(new SnowballReceivedEventArgs(newSender, newEvent, clock.GetUtcNow()));
+            await WpfTestHost.FlushAsync();
+            Assert.Equal(257, delivered.Count);
+            Assert.Equal(newEvent, delivered[^1]);
         });
     }
 
@@ -493,4 +584,14 @@ public sealed class LanDosProtectionTests : IDisposable
             await Task.Delay(25);
         }
     }
+}
+
+internal sealed class SnowballReceiveTestClock(DateTimeOffset utcNow) : TimeProvider
+{
+    private long _timestamp;
+    internal DateTimeOffset UtcNow { get; set; } = utcNow;
+    public override DateTimeOffset GetUtcNow() => UtcNow;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public override long GetTimestamp() => _timestamp;
+    internal void AdvanceElapsed(TimeSpan elapsed) => _timestamp += elapsed.Ticks;
 }

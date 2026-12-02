@@ -29,6 +29,7 @@ related:
 
 - 친구 퀵 오버레이, 통합 창 친구 상세, 방문 펫 우클릭 메뉴의 명령이 같은 대상별 1초 상태를 사용한다. 시간은 단조 시계로 계산한다. 전송 경로가 없거나 상대 앱이 0.3.13 미만이면 상태를 알린다.
 - 기존 인증·서명·암호화 `PetInteraction`을 통해서만 수신 장면을 시작한다. LAN과 GCP에 동일한 이벤트 ID를 보내며 수신자는 ID 중복 제거와 발신자별 초당 1건 보충, 최대 2건 순간 허용을 적용한다. 미확인 형식은 인사·쓰다듬기로 처리하지 않는다. 보상 적립과 오프라인 저장은 없다.
+- 전송 계층이 승인한 눈덩이는 PC 시계가 달라도 표시한다. 수신 후 UI 대기가 10초를 넘은 경우 오래된 연출을 건너뛴다. 두 경로에서 같은 이벤트 ID가 와도 한 번만 표시한다. [수신 회귀 테스트](../../tests/LabPet.Tests/LanDosProtectionTests.cs), [LAN·GCP 경로 회귀 테스트](../../tests/LabPet.Tests/GcpServerAndHybridTests.cs)
 - WPF 창은 내 펫이 있는 모니터에 열고 방문 펫 리그 또는 발신자 외형의 임시 리그를 쓴다. 내 펫의 이동을 비행 목표에 반영하고 대상 숨김·종료·모니터 변경에 장면을 정리한다.
 - LAN과 로컬 SignalR 중계에서 전달, 중복 제거, 구버전 LAN 및 미확인 유형, 보상 미적립을 검사한다. 실기기 혼합 DPI·운영 GCP·CPU/GPU·메모리는 별도 측정이 필요하다. GCP 서버 코드는 기존 암호문 중계를 사용한다.
 - [공유 버튼 상태 및 전송](../../src/LabPet.Client/Social/SnowballInteractionService.cs), [혼합 전송](../../src/LabPet.Client/Network/HybridTransportRouter.cs), [데스크톱 장면](../../src/LabPet.Client/Views/SnowballDesktopScene.cs)

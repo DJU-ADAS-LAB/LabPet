@@ -2,6 +2,7 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using LabPet.Client.Diagnostics;
+using LabPet.Client.Network;
 using LabPet.Client.Rendering;
 using LabPet.Shared.Models;
 using LabPet.Shared.Transport;
@@ -12,6 +13,12 @@ namespace LabPet.Client.Social;
 public sealed class SnowballInteractionService : IDisposable
 {
     private static readonly TimeSpan SendCooldown = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan SendAttemptTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan MaxDisplayDelay = TimeSpan.FromSeconds(10);
+    // 먼저 도착한 패킷의 양방향 허용 범위와 두 전송 경로 사이의 재시도 시간을 포함한다.
+    private static readonly TimeSpan EventRetention = 2 * ControlReplayWindow.TimestampTolerance + SendAttemptTimeout;
+    private const int MaxTrackedSenders = 256;
+    private const int MaxRememberedEventsPerSender = 256;
     private readonly Dictionary<string, long> _lastSend = new(StringComparer.OrdinalIgnoreCase);
     private readonly ISocialTransport _transport;
     private readonly SocialCoordinatorService? _social;
@@ -112,7 +119,7 @@ public sealed class SnowballInteractionService : IDisposable
         _ = RefreshAfterCooldownAsync(friend.PetId, sentAt);
         if (_actions.TryGetValue(friend.PetId, out var action)) action.Refresh();
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(_stopping);
-        attempt.CancelAfter(TimeSpan.FromSeconds(8));
+        attempt.CancelAfter(SendAttemptTimeout);
         try
         {
             var result = await _transport.SendSnowballDetailedAsync(friend, id, attempt.Token);
@@ -211,30 +218,27 @@ public sealed class SnowballInteractionService : IDisposable
             return;
         }
 
-        if ((_clock.GetUtcNow() - e.TimestampUtc).Duration() > TimeSpan.FromSeconds(10))
-        {
-            Interlocked.Increment(ref _rejectedBeforeDispatcherCount);
-            return;
-        }
-
-        var nowTicks = Timestamp;
+        // 서명과 발신 시각 검증을 통과한 이벤트만 전송 계층에서 도착한다.
+        // 화면 표시 시한은 수신 이후의 단조 시간으로 계산한다.
+        var receivedAt = Timestamp;
         bool admitted;
         lock (_receivedLock)
         {
-            if (_received.Count >= 256)
-            {
-                foreach (var kv in _received.ToArray())
-                {
-                    if (kv.Value.IsIdle(nowTicks, _clock))
-                    {
-                        _received.Remove(kv.Key);
-                    }
-                }
-            }
-
+            // 두 전송 경로가 동시에 호출해도 중복 캐시와 토큰 갱신의 시각 순서를 유지한다.
+            var nowTicks = Timestamp;
             if (!_received.TryGetValue(senderId, out var window))
             {
-                if (_received.Count >= 256)
+                if (_received.Count >= MaxTrackedSenders)
+                {
+                    foreach (var kv in _received.ToArray())
+                    {
+                        if (kv.Value.IsIdle(nowTicks, _clock))
+                        {
+                            _received.Remove(kv.Key);
+                        }
+                    }
+                }
+                if (_received.Count >= MaxTrackedSenders)
                 {
                     Interlocked.Increment(ref _rejectedBeforeDispatcherCount);
                     return;
@@ -254,7 +258,8 @@ public sealed class SnowballInteractionService : IDisposable
 
         _dispatcher.BeginInvoke(() =>
         {
-            if (_disposed || _social?.IsLocalFocusing == true)
+            if (_disposed || _social?.IsLocalFocusing == true
+                || _clock.GetElapsedTime(receivedAt, Timestamp) > MaxDisplayDelay)
                 return;
             Received?.Invoke(this, e);
         });
@@ -284,19 +289,27 @@ public sealed class SnowballInteractionService : IDisposable
         private readonly Queue<(Guid EventId, long ReceivedAt)> _order = [];
 
         internal bool IsIdle(long now, TimeProvider clock)
-            => clock.GetElapsedTime(_last, now) > TimeSpan.FromSeconds(30) && _order.Count == 0;
+        {
+            ForgetExpired(now, clock);
+            return _order.Count == 0;
+        }
 
         internal bool TryAdmit(Guid eventId, long now, TimeProvider clock)
         {
-            while (_order.TryPeek(out var entry) && clock.GetElapsedTime(entry.ReceivedAt, now) > TimeSpan.FromSeconds(20))
-                _seen.Remove(_order.Dequeue().EventId);
-            if (_order.Count >= 64 || !_seen.Add(eventId)) return false;
+            ForgetExpired(now, clock);
+            if (_order.Count >= MaxRememberedEventsPerSender || !_seen.Add(eventId)) return false;
             _order.Enqueue((eventId, now));
             _tokens = Math.Min(2, _tokens + clock.GetElapsedTime(_last, now).TotalSeconds);
             _last = now;
             if (_tokens < 1) return false;
             _tokens--;
             return true;
+        }
+
+        private void ForgetExpired(long now, TimeProvider clock)
+        {
+            while (_order.TryPeek(out var entry) && clock.GetElapsedTime(entry.ReceivedAt, now) > EventRetention)
+                _seen.Remove(_order.Dequeue().EventId);
         }
     }
 }

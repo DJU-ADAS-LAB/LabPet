@@ -443,6 +443,21 @@ public sealed class GcpServerAndHybridTests : IAsyncLifetime
         Assert.True(await gcpA.SendGameEventAsync(friendB, dupPayload));
         Assert.Single(routerGamesOnB);
 
+        await WpfTestHost.RunAsync(async () =>
+        {
+            using var receiveSnowball = new SnowballInteractionService(routerB, System.Windows.Threading.Dispatcher.CurrentDispatcher,
+                new SnowballReceiveTestClock(DateTimeOffset.UtcNow.AddSeconds(-60)));
+            var eventId = Guid.NewGuid();
+            var displayed = new List<Guid>();
+            receiveSnowball.Received += (_, e) => displayed.Add(e.EventId);
+            Assert.True(await lanA.SendSnowballAsync(friendB, eventId));
+            await WpfTestHost.FlushAsync();
+            Assert.Equal(new[] { eventId }, displayed);
+            Assert.True(await gcpA.SendSnowballAsync(friendB, eventId));
+            await WpfTestHost.FlushAsync();
+            Assert.Equal(new[] { eventId }, displayed);
+        });
+
         // 4. B의 LAN 소켓이 닫혀 LAN 전송 실패 -> routerA가 자동으로 GCP 폴백 전환
         await lanB.StopAsync();
         Assert.True(await routerA.SendBubbleMessageAsync(friendB, "LAN실패후자동GCP폴백"));
@@ -452,14 +467,19 @@ public sealed class GcpServerAndHybridTests : IAsyncLifetime
         await WpfTestHost.RunAsync(async () =>
         {
             using var sendSnowball = new SnowballInteractionService(routerA);
+            using var receiveSnowball = new SnowballInteractionService(routerB, System.Windows.Threading.Dispatcher.CurrentDispatcher,
+                new SnowballReceiveTestClock(DateTimeOffset.UtcNow.AddSeconds(60)));
             var relayed = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var displayed = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
             void OnRelayed(object? sender, SnowballReceivedEventArgs e) => relayed.TrySetResult(e.EventId);
             gcpB.SnowballReceived += OnRelayed;
+            receiveSnowball.Received += (_, e) => displayed.TrySetResult(e.EventId);
             try
             {
                 Assert.True(await sendSnowball.SendAsync(friendB));
                 Assert.True(sendSnowball.Outgoing.TryTake(out var request));
                 Assert.Equal(await relayed.Task.WaitAsync(TimeSpan.FromSeconds(4)), request.EventId);
+                Assert.Equal(request.EventId, await displayed.Task.WaitAsync(TimeSpan.FromSeconds(4)));
                 Assert.False(sendSnowball.Outgoing.TryTake(out _));
             }
             finally
