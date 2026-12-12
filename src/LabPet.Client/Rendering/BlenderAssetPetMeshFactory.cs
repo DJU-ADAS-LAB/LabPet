@@ -28,10 +28,10 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
     // 고정 색상 재질은 Frozen 상태로 전역 공유해 펫당 할당을 제거한다.
     // 유광 비즈 눈·촉촉한 코는 높은 스페큘러로 무광 클레이 몸체와 또렷한 질감 대비를 만든다.
     private static readonly Material FrozenEyeDarkMaterial = CreateFrozenClayMaterial(Color.FromRgb(40, 34, 46), null, 68, 175);
-    private static readonly Material FrozenPeachMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(255, 195, 157));
-    private static readonly Material FrozenLemonMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(255, 241, 91));
+    private static readonly Material FrozenPeachMaterial = CreateFrozenCartoonMaterial(Color.FromRgb(255, 193, 155));
+    private static readonly Material FrozenLemonMaterial = CreateFrozenCartoonMaterial(Color.FromRgb(252, 242, 111));
     private static readonly Material FrozenInkMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(10, 7, 13));
-    private static readonly Material FrozenPlumMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(135, 48, 69));
+    private static readonly Material FrozenPlumMaterial = CreateFrozenCartoonMaterial(Color.FromRgb(128, 51, 66));
     private static readonly Material FrozenOutlineMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(78, 40, 36));
     private static readonly Material FrozenEyeHighlightMaterial = CreateFrozenClayMaterial(Colors.White, Color.FromRgb(85, 85, 85), 76, 190);
     private static readonly Material FrozenNoseDarkMaterial = CreateFrozenClayMaterial(Color.FromRgb(76, 48, 43), null, 64, 165);
@@ -909,6 +909,19 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
             group.Children.Add(new EmissiveMaterial(emissiveBrush));
         }
 
+        group.Freeze();
+        return group;
+    }
+
+    private static Material CreateFrozenCartoonMaterial(Color color)
+    {
+        // 턱과 볼이 회전해도 원화의 바탕색을 유지하고 곡면에만 옅은 명암을 남긴다.
+        const double shading = .27;
+        Color Tint(double weight) => Color.FromRgb((byte)Math.Round(color.R * weight),
+            (byte)Math.Round(color.G * weight), (byte)Math.Round(color.B * weight));
+        var group = new MaterialGroup();
+        group.Children.Add(new DiffuseMaterial(new SolidColorBrush(Tint(shading))));
+        group.Children.Add(new EmissiveMaterial(new SolidColorBrush(Tint(1 - shading))));
         group.Freeze();
         return group;
     }

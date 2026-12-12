@@ -14,6 +14,31 @@ namespace LabPet.Tests;
 [Collection("WpfUi")]
 public sealed class BlenderAssetPipelineTests
 {
+    [Fact]
+    public void Shinchan_ExpressionChangesStayWithinTriangleBudgetWithAccessories()
+    {
+        RunOnSta(() =>
+        {
+            var factory = new BlenderAssetPetMeshFactory(new ProceduralPetMeshFactory());
+            var appearance = new PetAppearance
+            {
+                SpeciesId = PetSpeciesIds.Shinchan, ExpressionId = "default",
+                HeadAccessoryId = "headset", AuraEffectId = "halo_ring"
+            };
+            var rig = factory.BuildPetRig(appearance);
+            Assert.True(rig.IsExternalAsset);
+            foreach (var expression in new[] { "sparkle", "happy", "sleepy", "default" })
+            {
+                appearance.ExpressionId = expression;
+                Assert.True(rig.TryUpdateAppearance(appearance));
+                var triangles = GeometryModels(rig.RootModel)
+                    .Sum(model => ((MeshGeometry3D)model.Geometry).TriangleIndices.Count / 3);
+                Assert.Equal(triangles, rig.TotalTriangleCount);
+                Assert.InRange(triangles, 1200, 12000);
+            }
+        });
+    }
+
     [Theory]
     [InlineData("default")]
     [InlineData("sparkle")]
