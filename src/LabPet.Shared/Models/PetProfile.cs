@@ -69,6 +69,9 @@ public sealed class PetProfile
     /// <summary>업데이트 이후 뽀모도로 신규 안내 배지(빨간 점)를 클릭해 확인했는지 여부.</summary>
     public bool HasSeenPomodoroFeatureBadge { get; set; }
 
+    /// <summary>자리비움 수면 진입 시 화면 눈 내림 및 적설 효과 활성화 여부 (기본값 true).</summary>
+    public bool IdleSnowEffectEnabled { get; set; } = true;
+
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 

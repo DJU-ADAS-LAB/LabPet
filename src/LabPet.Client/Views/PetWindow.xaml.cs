@@ -72,6 +72,8 @@ public partial class PetWindow : Window, IMessageBubbleTarget
     private bool _isClosingOrClosed;
 
     public bool IsAvailableForMessages => !_isClosingOrClosed && IsVisible;
+    internal bool IsLocalSleeping => _isLocalSleeping;
+    internal event EventHandler<bool>? LocalSleepStateChanged;
 
     public PetWindow(
         PetWindowViewModel viewModel,
@@ -786,6 +788,15 @@ public partial class PetWindow : Window, IMessageBubbleTarget
     internal bool TryGetSnowballHandPhysical(out Point hand) =>
         PetDisplayLayoutHelper.TryGetSnowballHandPhysical(PetViewport, PetVisual, _currentRig, out hand);
 
+    internal bool TryGetPetHeadSnowBoundsPhysical(out Rect headBoundsPhysical)
+    {
+        headBoundsPhysical = Rect.Empty;
+        return Dispatcher.CheckAccess()
+            && !Dispatcher.HasShutdownStarted
+            && IsAvailableForMessages
+            && PetDisplayLayoutHelper.TryGetPetHeadTopPhysical(PetViewport, PetVisual, _currentRig, out headBoundsPhysical);
+    }
+
     internal void AdvanceOutgoingSnowballPose(Vector? direction, SnowballThrowPose? pose, bool laughing, double seconds)
     {
         _snowballSceneOwnsPose = true;
@@ -895,6 +906,7 @@ public partial class PetWindow : Window, IMessageBubbleTarget
         _isLocalSleeping = isSleeping;
         _viewModel.IsSleeping = isSleeping;
         _animator.SetSleeping(isSleeping);
+        LocalSleepStateChanged?.Invoke(this, isSleeping);
         _ = _social.UpdateLocalPresenceAsync(_viewModel.CurrentProfile, _lastReportedMusicActive, isSleeping, _pomodoro.IsFocusActive);
     }
 

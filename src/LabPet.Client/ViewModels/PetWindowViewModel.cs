@@ -144,6 +144,7 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
     public event EventHandler<PetProfile>? ProfileProgressUpdated;
     public event EventHandler<double>? PetScaleChanged;
     public event EventHandler<double>? PetOpacityChanged;
+    public event EventHandler<bool>? IdleSnowEffectEnabledChanged;
     public event EventHandler<(FriendEntry Friend, PetAppearance Appearance)>? ToggleVisitFriendRequested;
     internal event EventHandler? VisitorStateChanged;
 
@@ -202,6 +203,7 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
     [ObservableProperty] private string _trayTooltip = "LabPet";
     [ObservableProperty] private double _petScale = PetProfile.DefaultPetScale;
     [ObservableProperty] private double _petOpacity = 1.0;
+    [ObservableProperty] private bool _idleSnowEffectEnabled = true;
 
     public string PetScalePercentText => $"{Math.Round(PetScale * 100)}%";
     public string PetOpacityPercentText => $"{Math.Round(PetOpacity * 100)}%";
@@ -348,6 +350,7 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
             PetScale = PetProfile.NormalizePetScale(profile.PetScale);
             PetOpacity = PetDisplayLayoutHelper.NormalizeOpacity(
                 profile.PetOpacity <= 0 ? PetDisplayLayoutHelper.MaxPetOpacity : profile.PetOpacity);
+            IdleSnowEffectEnabled = profile.IdleSnowEffectEnabled;
         }
         finally
         {
@@ -360,6 +363,7 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
         ProfileUpdated?.Invoke(this, profile);
         PetScaleChanged?.Invoke(this, PetScale);
         PetOpacityChanged?.Invoke(this, PetOpacity);
+        IdleSnowEffectEnabledChanged?.Invoke(this, IdleSnowEffectEnabled);
     }
 
     partial void OnPetScaleChanged(double value)
@@ -669,6 +673,28 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
         CurrentProfile.PetOpacity = clampedOpacity;
         PetScaleChanged?.Invoke(this, clampedScale);
         PetOpacityChanged?.Invoke(this, clampedOpacity);
+
+        if (persist)
+        {
+            await SaveProfileTrackedAsync();
+            ProfileUpdated?.Invoke(this, CurrentProfile);
+        }
+    }
+
+    public async Task ApplyIdleSnowEffectAsync(bool enabled, bool persist = true)
+    {
+        _suppressSliderSideEffects = true;
+        try
+        {
+            IdleSnowEffectEnabled = enabled;
+        }
+        finally
+        {
+            _suppressSliderSideEffects = false;
+        }
+
+        CurrentProfile.IdleSnowEffectEnabled = enabled;
+        IdleSnowEffectEnabledChanged?.Invoke(this, enabled);
 
         if (persist)
         {

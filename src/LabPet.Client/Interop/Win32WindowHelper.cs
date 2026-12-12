@@ -6,6 +6,15 @@ using System.Windows.Media;
 namespace LabPet.Client.Interop;
 
 /// <summary>
+/// 연결된 디스플레이 모니터의 물리 픽셀 경계와 작업 영역 정보.
+/// </summary>
+internal readonly record struct DisplayMonitorInfo(
+    string DeviceKey,
+    Rect MonitorBounds,
+    Rect WorkAreaBounds,
+    bool IsPrimary);
+
+/// <summary>
 /// 투명 펫 창의 클릭 투과(WS_EX_TRANSPARENT) 및 전역 마우스 좌표 조회를 담당하는 Win32 헬퍼.
 /// </summary>
 public static partial class Win32WindowHelper
@@ -398,6 +407,104 @@ public static partial class Win32WindowHelper
         }
 
         physicalPoint = default;
+        return false;
+    }
+
+    private const int MonitorInfoPrimaryFlag = 0x00000001;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct NativeMonitorInfoEx
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public int Flags;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string DeviceName;
+    }
+
+    private delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, ref NativeRect lprcMonitor, IntPtr dwData);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfoEx(IntPtr hMonitor, ref NativeMonitorInfoEx lpmi);
+
+    [DllImport("shell32.dll")]
+    private static extern int SHQueryUserNotificationState(out int pquns);
+
+    /// <summary>
+    /// 현재 시스템에 연결된 모든 활성 모니터의 물리 픽셀 경계와 작업 영역을 반환한다.
+    /// </summary>
+    internal static IReadOnlyList<DisplayMonitorInfo> GetAllMonitors()
+    {
+        var results = new List<DisplayMonitorInfo>();
+        var index = 0;
+
+        bool Callback(IntPtr hMonitor, IntPtr hdcMonitor, ref NativeRect lprcMonitor, IntPtr dwData)
+        {
+            var info = new NativeMonitorInfoEx { Size = Marshal.SizeOf<NativeMonitorInfoEx>() };
+            if (!GetMonitorInfoEx(hMonitor, ref info))
+            {
+                return true;
+            }
+
+            var monW = (double)info.Monitor.Right - info.Monitor.Left;
+            var monH = (double)info.Monitor.Bottom - info.Monitor.Top;
+            var workW = (double)info.Work.Right - info.Work.Left;
+            var workH = (double)info.Work.Bottom - info.Work.Top;
+            if (monW <= 0 || monH <= 0)
+            {
+                return true;
+            }
+
+            var monRect = new Rect(info.Monitor.Left, info.Monitor.Top, monW, monH);
+            var workRect = workW > 0 && workH > 0
+                ? new Rect(info.Work.Left, info.Work.Top, workW, workH)
+                : monRect;
+            var key = string.IsNullOrWhiteSpace(info.DeviceName)
+                ? $"MONITOR_{index}"
+                : info.DeviceName.Trim();
+            index++;
+
+            results.Add(new DisplayMonitorInfo(
+                key,
+                monRect,
+                workRect,
+                (info.Flags & MonitorInfoPrimaryFlag) != 0));
+            return true;
+        }
+
+        _ = EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, Callback, IntPtr.Zero);
+        return results;
+    }
+
+    /// <summary>
+    /// 전체화면 Direct3D 게임, 전체화면 동영상(BUSY), 발표 모드 등 방해 금지 상태인지 판정한다.
+    /// </summary>
+    internal static bool IsFullscreenOrPresentationActive()
+    {
+        // QUNS_BUSY(2), QUNS_RUNNING_D3D_FULL_SCREEN(3), QUNS_PRESENTATION_MODE(4)
+        const int qunsBusy = 2;
+        const int qunsRunningD3dFullScreen = 3;
+        const int qunsPresentationMode = 4;
+
+        try
+        {
+            if (SHQueryUserNotificationState(out var state) == 0)
+            {
+                return state is qunsBusy or qunsRunningD3dFullScreen or qunsPresentationMode;
+            }
+        }
+        catch
+        {
+            // 일부 환경에서 조회 실패 시 차단하지 않음
+        }
+
         return false;
     }
 }

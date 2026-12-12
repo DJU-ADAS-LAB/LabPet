@@ -39,6 +39,9 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
     [ObservableProperty]
     private double _petOpacity = 1.0;
 
+    [ObservableProperty]
+    private bool _idleSnowEffectEnabled = true;
+
     // 클릭 투과 집중 모드 UI 제거에 따라 관련 상태 주석 처리
     // [ObservableProperty]
     // private bool _isClickThroughEnabled;
@@ -161,6 +164,30 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
         }
 
         ApplyLiveDisplayAndScheduleSave();
+    }
+
+    partial void OnIdleSnowEffectEnabledChanged(bool value)
+    {
+        if (_isSyncingFromPet)
+        {
+            return;
+        }
+
+        _ = ApplyIdleSnowSettingAsync(value);
+    }
+
+    private async Task ApplyIdleSnowSettingAsync(bool enabled)
+    {
+        try
+        {
+            await _petVm.ApplyIdleSnowEffectAsync(enabled, persist: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            CrashLogWriter.Write("Settings.IdleSnowSave", ex);
+            SyncFromPetVm();
+            GeneralStatusMessage = "눈 내림 효과 설정을 저장하지 못했습니다.";
+        }
     }
 
     // 클릭 투과 집중 모드 UI 제거에 따라 관련 핸들러 주석 처리
@@ -321,6 +348,7 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
             IsStartupAutoRunEnabled = _petVm.IsStartupAutoRunEnabled;
             PetScale = PetProfile.NormalizePetScale(_petVm.PetScale);
             PetOpacity = PetDisplayLayoutHelper.NormalizeOpacity(_petVm.PetOpacity);
+            IdleSnowEffectEnabled = _petVm.IdleSnowEffectEnabled;
             // IsClickThroughEnabled = _petVm.IsClickThroughEnabled;
             OnPropertyChanged(nameof(PetScalePercentText));
             OnPropertyChanged(nameof(PetOpacityPercentText));
@@ -335,7 +363,8 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
     {
         if (e.PropertyName is nameof(PetWindowViewModel.IsStartupAutoRunEnabled)
             or nameof(PetWindowViewModel.PetScale)
-            or nameof(PetWindowViewModel.PetOpacity))
+            or nameof(PetWindowViewModel.PetOpacity)
+            or nameof(PetWindowViewModel.IdleSnowEffectEnabled))
             // or nameof(PetWindowViewModel.IsClickThroughEnabled))
         {
             SyncFromPetVm();

@@ -134,6 +134,19 @@
                             TickFrequency="0.05"
                             IsSnapToTickEnabled="True"
                             Margin="0,2,0,4" />
+
+                    <Border Height="1" Background="{StaticResource HubHairlineBrush}" Margin="0,12,0,14" />
+
+                    <CheckBox Style="{StaticResource HubToggleSwitchStyle}"
+                              IsChecked="{Binding IdleSnowEffectEnabled}">
+                        <StackPanel>
+                            <TextBlock Text="자리비움 시 화면 눈 내림 효과" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource HubTextPrimaryBrush}" />
+                            <TextBlock Text="5분 이상 자리를 비워 펫이 잠들면 화면에 눈이 내리고 작업표시줄·창 테두리·펫 머리 위에 쌓입니다. 돌아와 마우스를 움직이면 눈이 흩날리며 녹습니다."
+                                       Style="{StaticResource HubCaptionTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                    </CheckBox>
                 </StackPanel>
             </Border>
 

@@ -31,6 +31,7 @@ public partial class App : Application
     private GameInviteCardPresenter? _inviteCard;
     private JsonAppDataStore? _profileStore;
     private SnowballDesktopScene? _snowballScene;
+    private DesktopSnowCoordinator? _desktopSnow;
     private SnowballInteractionService? _snowballs;
     private readonly Dictionary<string, VisitorPetWindow> _visitorWindows = new(StringComparer.OrdinalIgnoreCase);
     private readonly VisitorPopupOrder _visitorPopupOrder = new();
@@ -203,8 +204,15 @@ public partial class App : Application
         _snowballs.InteractionRejected += (_, msg) => Dispatcher.BeginInvoke(() => petVm.ShowBubble(msg, 2400));
 
         var pomodoro = _serviceProvider.GetRequiredService<PomodoroTimerService>();
+        _desktopSnow = new DesktopSnowCoordinator(
+            _petWindow,
+            _serviceProvider.GetRequiredService<ISystemActivityStateProvider>(),
+            profile.IdleSnowEffectEnabled,
+            pomodoro.IsFocusActive);
+        petVm.IdleSnowEffectEnabledChanged += (_, enabled) => _desktopSnow?.SetEnabled(enabled);
         pomodoro.FocusStateChanged += (_, isFocusing) =>
         {
+            _desktopSnow?.SetPomodoroFocusing(isFocusing);
             if (isFocusing)
             {
                 Dispatcher.BeginInvoke(DismissAllVisitorWindowsForFocus);
@@ -396,6 +404,8 @@ public partial class App : Application
         _snowballs = null;
         _snowballScene?.Dispose();
         _snowballScene = null;
+        _desktopSnow?.Dispose();
+        _desktopSnow = null;
         _inviteCard?.Dispose();
         _inviteCard = null;
         _serviceProvider?.GetService<IHubNavigationService>()?.CloseIfOpen();

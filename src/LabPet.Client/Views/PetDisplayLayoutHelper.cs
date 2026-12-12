@@ -127,6 +127,58 @@ internal static class PetDisplayLayoutHelper
             && TryProjectPhysical(viewport, model, hand, out position);
     }
 
+    /// <summary>
+    /// 3D 펫 몸통/머리 상단 곡선(좌·중앙·우 상단 점)을 화면 물리 픽셀 사각형(Left, Top, Width, ArchHeight)으로 투영한다.
+    /// </summary>
+    internal static bool TryGetPetHeadTopPhysical(Viewport3D viewport, ModelVisual3D model,
+        PetRigHandle? rig, out Rect headTopPhysical)
+    {
+        headTopPhysical = Rect.Empty;
+        if (rig is null || rig.BodyBounds.IsEmpty)
+        {
+            return false;
+        }
+
+        var bounds = rig.BodyBounds;
+        var centerX = bounds.X + bounds.SizeX * 0.5;
+        var centerZ = bounds.Z + bounds.SizeZ * 0.5;
+        var topY = bounds.Y + bounds.SizeY;
+        var sideHalfX = bounds.SizeX * 0.34;
+        var shoulderY = topY - bounds.SizeY * 0.10;
+
+        var topCenter3D = new Point3D(centerX, topY, centerZ);
+        var topLeft3D = new Point3D(centerX - sideHalfX, shoulderY, centerZ);
+        var topRight3D = new Point3D(centerX + sideHalfX, shoulderY, centerZ);
+
+        if (rig.BodyTransform is { } transform)
+        {
+            topCenter3D = transform.Transform(topCenter3D);
+            topLeft3D = transform.Transform(topLeft3D);
+            topRight3D = transform.Transform(topRight3D);
+        }
+
+        if (!TryProjectPhysical(viewport, model, topCenter3D, out var topCenter)
+            || !TryProjectPhysical(viewport, model, topLeft3D, out var topLeft)
+            || !TryProjectPhysical(viewport, model, topRight3D, out var topRight))
+        {
+            return false;
+        }
+
+        var left = Math.Min(topLeft.X, topRight.X);
+        var right = Math.Max(topLeft.X, topRight.X);
+        var width = right - left;
+        if (width < 12.0)
+        {
+            return false;
+        }
+
+        var edgeY = Math.Max(topLeft.Y, topRight.Y);
+        var crownY = Math.Min(topCenter.Y, edgeY);
+        var archHeight = Math.Clamp(edgeY - crownY, 4.0, 24.0);
+        headTopPhysical = new Rect(left, crownY, width, archHeight);
+        return true;
+    }
+
     private static bool TryProjectPhysical(Viewport3D viewport, ModelVisual3D model, Point3D point, out Point position)
     {
         position = default;
