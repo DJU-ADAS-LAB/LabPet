@@ -57,6 +57,7 @@ internal readonly record struct TypingKeyboardPlacement(
         PetSpeciesIds.MochiSpirit => new(-0.62f, 1.05f, 0.07f, 0.44f, ArmForwardOffsetZ: 0.15f, ArmInwardOffsetX: 0.08f),
         PetSpeciesIds.FluffyCloud => new(-0.56f, 0.90f, 0.07f, 0.46f, ArmForwardOffsetZ: 0.16f, ArmInwardOffsetX: 0.08f),
         PetSpeciesIds.Joey => new(-0.44f, 0.56f, 0.08f, 0.28f),
+        PetSpeciesIds.Shinchan => new(-0.32f, 0.58f, 0.09f, 0.29f, ArmForwardOffsetZ: 0.12f),
         _ => Default
     };
 }

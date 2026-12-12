@@ -18,6 +18,7 @@ public sealed class BlenderAssetPipelineTests
     [InlineData(PetSpeciesIds.Joey)]
     [InlineData(PetSpeciesIds.Chiikawa)]
     [InlineData(PetSpeciesIds.ChibiCat)]
+    [InlineData(PetSpeciesIds.Shinchan)]
     public void Snowball_HandPositionIncludesBodyTransformOnce(string species)
     {
         RunOnSta(() =>
@@ -47,6 +48,7 @@ public sealed class BlenderAssetPipelineTests
     [Theory]
     [InlineData(PetSpeciesIds.Chiikawa)]
     [InlineData(PetSpeciesIds.ChibiCat)]
+    [InlineData(PetSpeciesIds.Shinchan)]
     public void Snowball_ReleasesTypingIkAndReturnsHandToKeyboard(string species)
     {
         RunOnSta(() =>
@@ -232,6 +234,7 @@ public sealed class BlenderAssetPipelineTests
     [InlineData(PetSpeciesIds.Chiikawa)]
     [InlineData(PetSpeciesIds.Usagi)]
     [InlineData(PetSpeciesIds.PinkReference)]
+    [InlineData(PetSpeciesIds.Shinchan)]
     public void WeightedSkin_BendsFiniteVerticesAndKeepsOtherPetInBindPose(string species)
     {
         RunOnSta(() =>
@@ -282,6 +285,7 @@ public sealed class BlenderAssetPipelineTests
     [InlineData(PetSpeciesIds.Usagi)]
     [InlineData(PetSpeciesIds.Joey)]
     [InlineData(PetSpeciesIds.PinkReference)]
+    [InlineData(PetSpeciesIds.Shinchan)]
     public void UnifiedTypingKeyboard_AttachesSingleDeskKeyboardAndAnimatesTowardIt(string species)
     {
         RunOnSta(() =>
@@ -370,6 +374,7 @@ public sealed class BlenderAssetPipelineTests
     [InlineData(PetSpeciesIds.Usagi)]
     [InlineData(PetSpeciesIds.Joey)]
     [InlineData(PetSpeciesIds.PinkReference)]
+    [InlineData(PetSpeciesIds.Shinchan)]
     public void TypingKeyboard_RaisesToSpeciesArmHeightAndReturnsCleanlyWhenIdle(string species)
     {
         RunOnSta(() =>
@@ -408,7 +413,7 @@ public sealed class BlenderAssetPipelineTests
             Assert.NotNull(rig.TypingKeyboardScale);
             Assert.True(rig.TypingKeyboardScale!.ScaleX > 0.8);
 
-            if (species is PetSpeciesIds.ChibiCat or PetSpeciesIds.FluffyPuppy)
+            if (species is PetSpeciesIds.ChibiCat or PetSpeciesIds.FluffyPuppy or PetSpeciesIds.Shinchan)
             {
                 var bodyTransform = rig.BodyTransform?.Value ?? Matrix3D.Identity;
                 var keyboardModels = GeometryModels(keyboard).ToHashSet();
@@ -449,6 +454,7 @@ public sealed class BlenderAssetPipelineTests
     [InlineData(PetSpeciesIds.Chiikawa)]
     [InlineData(PetSpeciesIds.Usagi)]
     [InlineData(PetSpeciesIds.PinkReference)]
+    [InlineData(PetSpeciesIds.Shinchan)]
     public void BuildPetRig_LoadsShippedBlenderAssetsForAllFourSpecies(string speciesId)
     {
         RunOnSta(() =>

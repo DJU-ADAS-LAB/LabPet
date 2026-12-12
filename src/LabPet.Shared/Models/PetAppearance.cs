@@ -14,6 +14,7 @@ public static class PetSpeciesIds
     public const string Joey = "joey";
     public const string Usagi = "usagi";
     public const string PinkReference = "pink_reference";
+    public const string Shinchan = "shinchan";
 
     public static IReadOnlyList<string> All { get; } =
     [
@@ -25,7 +26,8 @@ public static class PetSpeciesIds
         Chiikawa,
         Usagi,
         Joey,
-        PinkReference
+        PinkReference,
+        Shinchan
     ];
 }
 

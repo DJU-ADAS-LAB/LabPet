@@ -24,12 +24,14 @@ public static class PetCustomizationCatalog
         new(PetSpeciesIds.Chiikawa, "치이카와", "동글동글 하얀 찹쌀 몸통과 작은 둥근 귀", "#FFF5F7"),
         new(PetSpeciesIds.Joey, "리처드", "노란 오리와 곰 문양 티셔츠", "#FFD029"),
         new(PetSpeciesIds.PinkReference, "카니", "파스텔 핑크 머리와 게 집게발 귀, 삐죽 머리털이 매력적인 캐릭터", "#FFF5F7"),
-        new(PetSpeciesIds.Usagi, "우사기", "따뜻한 크림 옐로우 몸통과 쫑긋 솟은 긴 토끼 귀", "#FFF7CC")
+        new(PetSpeciesIds.Usagi, "우사기", "따뜻한 크림 옐로우 몸통과 쫑긋 솟은 긴 토끼 귀", "#FFF7CC"),
+        new(PetSpeciesIds.Shinchan, "짱구", "굵은 눈썹과 통통한 볼, 빨간 티셔츠와 노란 반바지", "#E33749")
     ];
 
     public static IReadOnlyList<CustomizationOption> BodyColors { get; } =
     [
         new("#FFD029", "오리 노랑", "리처드의 노란 깃털", "#FFD029"),
+        new("#E33749", "체리 레드", "짱구의 빨간 티셔츠", "#E33749"),
         new("#FFF5F7", "밀크 모찌", "따뜻한 크림 화이트", "#FFF5F7"),
         new("#FFE6CC", "피치 크림", "부드러운 복숭아 파스텔", "#FFE6CC"),
         new("#F2C27D", "허니 골드", "포근한 골든 강아지 털색", "#F2C27D"),

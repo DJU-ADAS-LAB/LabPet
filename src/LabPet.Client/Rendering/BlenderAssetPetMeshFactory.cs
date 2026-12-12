@@ -28,6 +28,9 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
     // 고정 색상 재질은 Frozen 상태로 전역 공유해 펫당 할당을 제거한다.
     // 유광 비즈 눈·촉촉한 코는 높은 스페큘러로 무광 클레이 몸체와 또렷한 질감 대비를 만든다.
     private static readonly Material FrozenEyeDarkMaterial = CreateFrozenClayMaterial(Color.FromRgb(40, 34, 46), null, 68, 175);
+    private static readonly Material FrozenPeachMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(255, 186, 149));
+    private static readonly Material FrozenLemonMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(255, 241, 91));
+    private static readonly Material FrozenInkMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(24, 19, 25));
     private static readonly Material FrozenEyeHighlightMaterial = CreateFrozenClayMaterial(Colors.White, Color.FromRgb(85, 85, 85), 76, 190);
     private static readonly Material FrozenNoseDarkMaterial = CreateFrozenClayMaterial(Color.FromRgb(76, 48, 43), null, 64, 165);
     private static readonly Material FrozenTongueMaterial = CreateFrozenClayMaterial(Color.FromRgb(235, 132, 150), null, 14, 42);
@@ -155,6 +158,9 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
                 "acc_headband" => FrozenAccHeadbandMaterial,
                 "hachi_blue" => FrozenHachiBlueMaterial,
                 "kani_pink" => FrozenKaniPinkMaterial,
+                "peach" => FrozenPeachMaterial,
+                "lemon" => FrozenLemonMaterial,
+                "ink" => FrozenInkMaterial,
                 _ => bodyMat
             };
         }

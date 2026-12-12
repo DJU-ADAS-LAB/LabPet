@@ -224,7 +224,7 @@ internal sealed record SpeciesMotionProfile(
         PetSpeciesIds.ChibiCat => Cat,
         PetSpeciesIds.FluffyPuppy => Puppy,
         PetSpeciesIds.FluffyCloud => Cloud,
-        PetSpeciesIds.Joey or PetSpeciesIds.Hachiware => ChiikawaTrio,
+        PetSpeciesIds.Joey or PetSpeciesIds.Hachiware or PetSpeciesIds.Shinchan => ChiikawaTrio,
         PetSpeciesIds.Chiikawa or PetSpeciesIds.PinkReference => Shy,
         PetSpeciesIds.Usagi => Rabbit,
         _ => Mochi

@@ -2661,6 +2661,9 @@ def main():
         build_usagi()
     if "all" in targets or "pink_reference" in targets:
         build_pink_reference()
+    if "all" in targets or "shinchan" in targets:
+        from shinchan import build_shinchan
+        build_shinchan()
     if "all" in targets or "accessories" in targets:
         build_accessories()
     if "all" in targets or "effects" in targets:
