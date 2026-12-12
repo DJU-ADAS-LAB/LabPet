@@ -1,7 +1,7 @@
 """짱구의 얼굴 윤곽과 이목구비를 베지어 곡선으로 조형하고 공용 스킨을 적용한다."""
 
 import json
-from math import atan2, cos, sin, tau
+from math import atan2, cos, exp, sin, tau
 from pathlib import Path
 
 import bmesh
@@ -13,7 +13,7 @@ from generate_labpet_assets import (
 )
 
 
-def surface(slot, rows, segments, point, close_base=True):
+def surface(slot, rows, segments, point, close_base=True, poles=False):
     vertices = [to_bl(*point(row, tau * i / segments))
                 for row in rows for i in range(segments)]
     faces = []
@@ -22,9 +22,18 @@ def surface(slot, rows, segments, point, close_base=True):
             a = start + i
             b = start + (i + 1) % segments
             faces.append((a, b, b + segments, a + segments))
-    if close_base:
-        faces.append(tuple(reversed(range(segments))))
-    faces.append(tuple(range(len(vertices) - segments, len(vertices))))
+    if poles:
+        # 끝점에 모이는 단면은 작은 다각형 뚜껑 대신 한 꼭짓점을 공유한다.
+        end = len(vertices)
+        vertices.extend([to_bl(*point(-tau / 4, 0)), to_bl(*point(tau / 4, 0))])
+        for i in range(segments):
+            j = (i + 1) % segments
+            faces.append((end, j, i))
+            faces.append((end + 1, end - segments + i, end - segments + j))
+    else:
+        if close_base:
+            faces.append(tuple(reversed(range(segments))))
+        faces.append(tuple(range(len(vertices) - segments, len(vertices))))
     return geometry(slot, vertices, faces)
 
 
@@ -67,7 +76,7 @@ def oval(slot, x, y, z, width, height, depth, tilt=0, segments=10):
         v = height * sin(t)
         return (x + u * cos(tilt) - v * sin(tilt),
                 y + u * sin(tilt) + v * cos(tilt), z + depth * cos(t) * cos(angle))
-    return surface(slot, [i * 1.49 / 3 for i in range(-3, 4)], segments, point)
+    return surface(slot, [i * tau / 12 for i in range(-2, 3)], segments, point, poles=True)
 
 
 def contour(start, curves):
@@ -118,10 +127,13 @@ def sculpt_head():
         # 볼에서 눈 쪽으로 모이는 단면이 눈매와 입을 꺾지 않도록 앞면 깊이를 완화한다.
         forehead = .59 - .00000058 * (px - 543)**2 - .00000112 * (py - 532)**2
         z += (forehead - z) * min(1, front**2 * 1.3)
+        # 정면 윤곽을 유지하면서 눈 아래에서 볼이 앞으로 나오고 턱으로 둥글게 말리게 한다.
+        fullness = exp(-((px - 227) / 407)**2 - ((py - 810) / 183)**2)
+        z += front * (.227 * fullness - .021)
         return face_point(px, py, z)
 
-    angles = [-1.48, -1.17, -.87, -.60, -.37, -.18, 0, .16, .34, .55, .79, 1.06, 1.32, 1.52]
-    return surface("peach", angles, len(border), section)
+    angles = [-1.38, -1.19, -.98, -.75, -.5, -.24, 0, .17, .35, .53, .68, .81, .94, 1.07, 1.21, 1.38]
+    return surface("peach", angles, len(border), section, poles=True)
 
 
 def hairline(head):
@@ -129,9 +141,9 @@ def hairline(head):
     def distance(co):
         x, z, y = co.x, -co.y, co.z
         brow = y - FACE_SLOPE*z - .916 + .099 * (x + .17) + .321 * (x + .17)**2
-        temple = x - .46 + .18 * (y - .49)
-        back = .06 - z + .28 * (y - .5)
-        return min(y - .25, max(brow, temple, back))
+        # 귀 앞에서 관자놀이를 지나 이마로 이어지는 머리선을 한 곡면으로 자른다.
+        temple = .089 + .39 * x + .26 * (y - .49) - z
+        return min(y - .239 - .045 * x**2, max(brow, temple))
 
     bm = bmesh.new()
     bm.from_mesh(head.data)
@@ -168,20 +180,33 @@ def build_shinchan():
     head_parts = outlined(head, .011)
     hairline(head)
 
-    ear_edge = contour((1035, 624), [
-        ((1085, 472), (1201, 487), (1248, 625), 7),
-        ((1301, 794), (1234, 882), (1065, 815), 8),
-        ((1005, 776), (1008, 694), (1035, 624), 5),
-    ])
+    def ear(side):
+        ear_edge = contour((1035, 624), [
+            ((1085, 472), (1201, 487), (1248, 625), 7),
+            ((1301, 794), (1234, 882), (1065, 815), 8),
+            ((1005, 776), (1008, 694), (1035, 624), 5),
+        ])
+        offset = .258 if side < 0 else 0
 
-    def ear_section(t, angle):
-        x, y = ear_edge[round(angle * len(ear_edge) / tau) % len(ear_edge)]
-        return face_point(1134 + (x - 1134) * cos(t), 684 + (y - 684) * cos(t),
-                          .225 + .111 * sin(t))
+        # 귀 바깥은 뒤로 기울이고 안쪽 뿌리는 볼 표면 아래까지 이으며 두 귀의 높이를 맞춘다.
+        def section(t, angle):
+            x, y = ear_edge[round(angle * len(ear_edge) / tau) % len(ear_edge)]
+            u = (x - 1134) * cos(t)
+            v = (y - 684) * cos(t)
+            z = .169 - .00066 * u + .117 * sin(t) - .00009 * v
+            if side < 0:
+                return face_point(222 - .85 * u, 662 + .91 * v, z - offset)
+            return face_point(1134 + u, 684 + v, z)
 
-    ear = surface("peach", [-1.45, -.88, -.46, 0, .46, .88, 1.45], len(ear_edge), ear_section)
-    details = [*outlined(ear, .009),
-               *outlined(oval("peach", -.456, .319, -.072, .103, .14, .085, -.34), .009)]
+        obj = surface("peach", [-1.04, -.52, 0, .52, 1.04], len(ear_edge), section, poles=True)
+        _, shell = outlined(obj, .009)
+        # 볼과 귀가 겹치는 앞쪽에서는 외곽선이 안으로 파고들지 않도록 한다.
+        for vertex, original in zip(shell.data.vertices, obj.data.vertices):
+            blend = min(1, max(-.5, (.199 + original.co.y - offset) / .085))
+            vertex.co = original.co.lerp(vertex.co, blend)
+        return obj, shell
+
+    details = [*ear(1), *ear(-1)]
 
     def depth(x, y):
         return sample_surface_wpf(head, (x, y, 1.2))[1].z
@@ -194,7 +219,7 @@ def build_shinchan():
         def point(t, angle):
             u, v = width * t * cos(angle), height * t * sin(angle)
             px, py = x + u * cos(tilt) - v * sin(tilt), y + v * cos(tilt) + u * sin(tilt)
-            return px, py, depth(px, py) + lift + .009 * (1 - t * t)
+            return px, py, depth(px, py) + lift + .004 * (1 - t * t)
         segments = 26 if width > .08 else 16
         rows = [1, .65, .3] if width > .08 else [1, .48]
         return surface(slot, rows, segments, point, close_base=False)
@@ -246,9 +271,9 @@ def build_shinchan():
             y = .563 - side * .012
             if mood in ("Default", "Sparkle"):
                 eyes.extend([patch("ink", x, y, .114, .095, .008, -.09),
-                             patch("eye_highlight", x, y + .002, .041, .034, .021)])
+                             patch("eye_highlight", x, y + .002, .041, .034, .014)])
                 if mood == "Sparkle":
-                    eyes.append(patch("eye_highlight", x + .054, y - .04, .019, .019, .038))
+                    eyes.append(patch("eye_highlight", x + .054, y - .04, .019, .019, .015))
             else:
                 bend = .064 if mood == "Happy" else -.04
                 eyes.append(stroke("ink", [(x + .108 * u, y + bend * (1 - u*u), .018)
@@ -258,7 +283,7 @@ def build_shinchan():
             mouth = stroke("nose_dark", [(-.24, .252, .008), (-.16, .187, .015),
                                          (-.074, .19, .015), (.001, .255, .008)])
         else:
-            mouth = patch("plum", -.341, .197, .099, .066, .01, 1.02)
+            mouth = patch("plum", -.335, .21, .099, .071, .012, .99)
         expressions.append(join_part_group("Mouth_" + mood, [mouth]))
 
     parts = [join_part_group("Head", [*head_parts, *details]), *expressions]
@@ -281,7 +306,7 @@ def build_shinchan():
             (-.031, .492, .04, .094, .11), (.032, .453, .016, .103, .123),
             (.096, .399, .0, .098, .11), (.121, .378, .0, .05, .064)])
         hand = oval("peach", side*.629, -.282, .126, .072, .079, .073)
-        thumb = oval("peach", side*.578, -.278, .167, .036, .042, .039)
+        thumb = oval("peach", side*.578, -.278, .167, .036, .042, .039, segments=8)
         parts.append(join_part_group(name, [*outlined(sleeve), *outlined(hand), thumb]))
         garments = [
             mirrored("lemon", [(-.601, .228, 0, .202, .201), (-.584, .225, 0, .235, .241),
