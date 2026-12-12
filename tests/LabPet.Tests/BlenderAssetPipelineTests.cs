@@ -14,6 +14,25 @@ namespace LabPet.Tests;
 [Collection("WpfUi")]
 public sealed class BlenderAssetPipelineTests
 {
+    [Fact]
+    public void Shinchan_OutlineShowsOnlyBackFacesAndFollowsTheArms()
+    {
+        RunOnSta(() =>
+        {
+            var factory = new BlenderAssetPetMeshFactory(new ProceduralPetMeshFactory());
+            var appearance = new PetAppearance { SpeciesId = PetSpeciesIds.Shinchan };
+            var rig = factory.BuildPetRig(appearance, PetRigEffects.None);
+            var outlines = GeometryModels(rig.RootModel)
+                .Where(model => model.Material is null && model.BackMaterial is not null).ToArray();
+            Assert.Equal(4, outlines.Length);
+            var original = outlines.Select(model => model.Geometry).ToArray();
+            var skin = Assert.IsType<PetSkinInstance>(rig.Skin);
+            for (int i = 0; i < 30; i++)
+                skin.Update(rig, 1f / 60, 0, 1, 0, 0, -1, 0);
+            Assert.True(outlines.Where((model, i) => model.Geometry != original[i]).Count() >= 2);
+        });
+    }
+
     [Theory]
     [InlineData(PetSpeciesIds.Joey)]
     [InlineData(PetSpeciesIds.Chiikawa)]

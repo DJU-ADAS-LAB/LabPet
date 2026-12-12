@@ -31,6 +31,7 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
     private static readonly Material FrozenPeachMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(255, 186, 149));
     private static readonly Material FrozenLemonMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(255, 241, 91));
     private static readonly Material FrozenInkMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(24, 19, 25));
+    private static readonly Material FrozenOutlineMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(78, 40, 36));
     private static readonly Material FrozenEyeHighlightMaterial = CreateFrozenClayMaterial(Colors.White, Color.FromRgb(85, 85, 85), 76, 190);
     private static readonly Material FrozenNoseDarkMaterial = CreateFrozenClayMaterial(Color.FromRgb(76, 48, 43), null, 64, 165);
     private static readonly Material FrozenTongueMaterial = CreateFrozenClayMaterial(Color.FromRgb(235, 132, 150), null, 14, 42);
@@ -260,15 +261,21 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
 
         int AddPart(Model3DGroup group, ObjSubMesh part)
         {
+            // 확장한 외곽 메시의 뒷면만 그려 카메라 각도에 맞는 윤곽을 만든다.
+            bool outline = part.MaterialSlot == "outline";
+            var material = outline ? FrozenOutlineMaterial : ResolveSlotMaterial(part.MaterialSlot);
+            var model = new GeometryModel3D { Geometry = part.Geometry, BackMaterial = material };
+            if (!outline) model.Material = material;
             if (skin != null && source!.Surfaces.ContainsKey(part))
             {
-                var model = new GeometryModel3D(part.Geometry, ResolveSlotMaterial(part.MaterialSlot));
-                model.BackMaterial = model.Material;
                 bodyGroup.Children.Add(model);
                 skin.Bind(part, model);
-                return part.TriangleCount;
             }
-            return ProceduralPetMeshFactory.AddGeometry(group, part.Geometry, ResolveSlotMaterial(part.MaterialSlot), null);
+            else
+            {
+                group.Children.Add(model);
+            }
+            return part.TriangleCount;
         }
 
         triangleCount += SelectExpression(appearance.ExpressionId);
