@@ -69,47 +69,52 @@ def build_shinchan():
     clear_scene()
     directory = Path(MODELS_ROOT) / "Characters" / "shinchan"
     for slot, color in {
-        "peach": (1, .49, .30), "ink": (.009, .006, .009), "body": (.77, .038, .067),
+        "peach": (1, .54, .34), "ink": (.002, .001, .003), "body": (.77, .038, .067),
+        "plum": (.22, .033, .06),
         "nose_dark": (.13, .041, .033), "lemon": (1, .88, .105), "acc_gold": (1, .60, .04),
         "eye_highlight": (1, 1, 1), "acc_white": (1, 1, 1),
     }.items():
         ensure_material(slot).diffuse_color = (*color, 1)
     # 하단 볼을 왼쪽과 앞쪽으로 확장하고 이마까지 부드럽게 좁힌다.
     profile = [
-        (.092, -.095, .088, .12, .15), (.107, -.086, .08, .335, .325),
-        (.14, -.067, .057, .488, .43), (.19, -.064, .045, .57, .489),
-        (.266, -.069, .037, .63, .518), (.356, -.073, .03, .657, .529),
-        (.466, -.085, .024, .664, .531), (.543, -.077, .015, .638, .523),
-        (.608, -.042, .008, .592, .514), (.641, .008, -.003, .536, .499),
-        (.659, .049, -.01, .487, .481), (.743, .054, -.02, .425, .439),
-        (.819, .054, -.022, .346, .366), (.873, .052, -.025, .261, .275),
-        (.905, .05, -.025, .153, .159), (.916, .05, -.025, .04, .04),
+        (.094, -.164, .105, .10, .14), (.104, -.155, .098, .264, .31),
+        (.13, -.117, .071, .437, .418), (.17, -.102, .051, .524, .47),
+        (.207, -.096, .043, .574, .495), (.252, -.091, .035, .622, .516),
+        (.322, -.088, .029, .653, .531),
+        (.417, -.084, .021, .654, .537), (.51, -.073, .012, .618, .532),
+        (.57, -.05, .006, .581, .521), (.609, -.014, -.003, .535, .511),
+        (.628, .036, -.009, .473, .5), (.645, .039, -.012, .461, .492),
+        (.712, .028, -.015, .438, .459), (.776, .012, -.021, .402, .415),
+        (.835, -.026, -.023, .354, .36), (.88, -.042, -.025, .286, .276),
+        (.91, -.05, -.025, .2, .17), (.921, -.05, -.025, .04, .04),
     ]
     def skull(row, angle):
         y, x, z, width, radius = row
         # 볼의 돌출은 얼굴 앞쪽에 한정하고, 뒤통수는 좌우 대칭에 가깝게 만든다.
-        cheek = max(0, .04 - x)
+        cheek = max(0, .04 - x) * min(1, max(0, (.66-y) / .08), max(0, (y-.135) / .12))
         lateral = sin(angle)
-        cheek_weight = max(0, -.85 * lateral + .527 * cos(angle)) ** 5
-        return (x + width * lateral + cheek * (1 - cheek_weight) * (1 - lateral) - .04,
-                y + .036 * lateral * max(0, 1 - y / .55),
-                z + radius * cos(angle) + .07 * cheek_weight + .133)
+        cheek_weight = max(0, -.85 * lateral + .527 * cos(angle)) ** 4
+        px = x + width * lateral + cheek * (1 - cheek_weight) * (1 - lateral)
+        return (px, y + .105 * (px + .16) * max(0, 1 - y / .48),
+                z + radius * cos(angle) + .09 * cheek_weight + .133)
 
-    head = surface("peach", profile, 32, skull)
+    head = surface("peach", profile, 30, skull)
     # 머리카락은 두피에서 살짝 띄우고 귀 앞에 짧은 구레나룻을 남긴다.
     def hair(level, a):
-        edge = .37 + .538 * min(1, max(0, cos(a)) * 1.62) ** .6 - .135 * max(0, -cos(a))
-        edge -= .043 * abs(sin(a)) ** 18
+        edge = .393 + .505 * min(1, max(0, cos(a) - .14 * sin(a)) * 1.49) ** .52
+        edge -= .144 * max(0, -cos(a)) + .044 * sin(a)
+        edge = max(edge, .26 + .503 * max(0, -sin(a)) ** 4)
         # 위쪽 단면은 두피와 일치시켜 정수리에 피부가 비치지 않게 한다.
-        y = max(edge + (level - .19) * .004, level)
+        y = max(min(edge, .909) + (level - .19) * .004, level)
         lower, upper = next((lo, hi) for lo, hi in zip(profile, profile[1:]) if hi[0] >= y)
         fraction = (y - lower[0]) / (upper[0] - lower[0])
         _, x, z, width, depth = [lo + (hi - lo) * fraction for lo, hi in zip(lower, upper)]
-        return skull((y + .015, x, z, width + .031, depth + .031), a)
+        return skull((y + .016, x, z, width + .024, depth + .024), a)
 
-    details = [surface("ink", [row[0] for row in profile[3:]], 32, hair, close_base=False),
+    hair_levels = [.207, .252, .417, .609, .645, .712, .776, .835, .88, .91, .921]
+    details = [surface("ink", hair_levels, 30, hair, close_base=False),
                *outlined(oval("peach", -.486, .303, -.055, .1, .14, .085, -.34)),
-               *outlined(oval("peach", .543, .295, .22, .125, .157, .104, .38, 16))]
+               *outlined(oval("peach", .554, .342, .221, .132, .17, .107, .32, 16))]
 
     def depth(x, y):
         return sample_surface_wpf(head, (x, y, 1.2))[1].z
@@ -125,24 +130,33 @@ def build_shinchan():
             return px, py, depth(px, py) + lift + .014 * (1 - t * t)
         return surface(slot, [.15, .78, 1], 20 if width > .08 else 12, point)
 
+    def eyebrow(x, y):
+        # 눈썹 산 양쪽에 둥근 끝을 만들고 이마의 깊이에 맞춰 붙인다.
+        def point(u, a):
+            spread = min(1, abs(u))
+            cap = max(0, abs(u) - 1) / .34
+            radius = .039 * (1 - cap * cap) ** .5
+            px = x + .104 * u
+            py = y + .062 * (1 - spread ** 1.35) - .005 * u + radius * cos(a)
+            return px, py, depth(px, py) + .024 + .009 * sin(a)
+        return surface("ink", [-1.33, -1.28, -1.17, -1, -.82, -.62, -.4, -.2, 0,
+                               .2, .4, .62, .82, 1, 1.17, 1.28, 1.33], 5, point)
+
     expressions = []
     for side in (-1, 1):
-        x = -.054 + side * .155
-        details.append(stroke("ink", [(x + side * dx, y - .009 * side, r) for dx, y, r in [
-            (-.119, .754, .011), (-.104, .761, .038), (-.043, .837, .05),
-            (.007, .85, .054), (.055, .82, .052), (.113, .762, .045), (.13, .75, .012)]]))
-        details.append(stroke("nose_dark", [(x + side * dx, y, r) for dx, y, r in [
-            (-.133, .676, .004), (-.085, .741, .011), (.01, .761, .012),
-            (.127, .714, .01), (.162, .636, .003)]]))
+        x = -.06 + side * .184
+        details.append(eyebrow(x + .011, .791 - side * .009))
+        details.append(stroke("nose_dark", [(x + .15 * u, .756 - side * .014 - .095*u*u,
+                                             .0055 - .002 * u*u) for u in (-1, -.67, -.33, 0, .33, .67, 1)]))
 
     for mood in ("Default", "Happy", "Sleepy", "Sparkle"):
         eyes = []
         for side in (-1, 1):
-            x = -.054 + side * .155
-            y = .598 - side * .014
+            x = -.074 + side * .158
+            y = .586 - side * .013
             if mood in ("Default", "Sparkle"):
-                eyes.extend([patch("ink", x, y, .125, .113, .015, -.09),
-                             patch("eye_highlight", x - .009, y + .006, .032, .03, .038)])
+                eyes.extend([patch("ink", x, y, .115, .098, .015, -.09),
+                             patch("eye_highlight", x, y + .002, .041, .036, .038)])
                 if mood == "Sparkle":
                     eyes.append(patch("eye_highlight", x + .054, y - .04, .019, .019, .038))
             else:
@@ -154,7 +168,7 @@ def build_shinchan():
             mouth = stroke("nose_dark", [(-.24, .252, .008), (-.16, .187, .015),
                                          (-.074, .19, .015), (.001, .255, .008)])
         else:
-            mouth = patch("nose_dark", -.322, .20, .054, .039, .014, .67)
+            mouth = patch("plum", -.354, .204, .094, .064, .017, 1.02)
         expressions.append(join_part_group("Mouth_" + mood, [mouth]))
 
     parts = [join_part_group("Head", [*outlined(head, .017), *details]), *expressions]
@@ -198,8 +212,8 @@ def build_shinchan():
         return dict(x=x, y=y, z=z)
 
     meta = dict(coordinateSystem="WPF_Y_UP_Z_FRONT", unitScale=1, originOffset=xyz(0, 0, 0),
-                headPivot=xyz(0, .094, 0), headSocket=xyz(.01, .93, .108), headRadiusX=.67,
-                eyeBlinkCenter=xyz(-.054, .598, .64), auraSocket=xyz(0, 0, 0),
+                headPivot=xyz(0, .094, 0), headSocket=xyz(-.028, .937, .108), headRadiusX=.67,
+                eyeBlinkCenter=xyz(-.074, .586, .64), auraSocket=xyz(0, 0, 0),
                 leftArmPivot=xyz(-.397, .033, .022), rightArmPivot=xyz(.397, .033, .022),
                 shadowY=-.95, shadowRadiusX=.56, shadowRadiusZ=.43,
                 nameplateAnchor=xyz(0, -.95, .35))

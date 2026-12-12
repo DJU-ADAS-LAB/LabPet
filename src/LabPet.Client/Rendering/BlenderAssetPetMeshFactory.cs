@@ -28,9 +28,10 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
     // 고정 색상 재질은 Frozen 상태로 전역 공유해 펫당 할당을 제거한다.
     // 유광 비즈 눈·촉촉한 코는 높은 스페큘러로 무광 클레이 몸체와 또렷한 질감 대비를 만든다.
     private static readonly Material FrozenEyeDarkMaterial = CreateFrozenClayMaterial(Color.FromRgb(40, 34, 46), null, 68, 175);
-    private static readonly Material FrozenPeachMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(255, 186, 149));
+    private static readonly Material FrozenPeachMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(255, 195, 157));
     private static readonly Material FrozenLemonMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(255, 241, 91));
-    private static readonly Material FrozenInkMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(24, 19, 25));
+    private static readonly Material FrozenInkMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(10, 7, 13));
+    private static readonly Material FrozenPlumMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(135, 48, 69));
     private static readonly Material FrozenOutlineMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(78, 40, 36));
     private static readonly Material FrozenEyeHighlightMaterial = CreateFrozenClayMaterial(Colors.White, Color.FromRgb(85, 85, 85), 76, 190);
     private static readonly Material FrozenNoseDarkMaterial = CreateFrozenClayMaterial(Color.FromRgb(76, 48, 43), null, 64, 165);
@@ -162,6 +163,7 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
                 "peach" => FrozenPeachMaterial,
                 "lemon" => FrozenLemonMaterial,
                 "ink" => FrozenInkMaterial,
+                "plum" => FrozenPlumMaterial,
                 _ => bodyMat
             };
         }
@@ -233,6 +235,13 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
 
         var blinkCenter = metadata.EyeBlinkCenter;
         var blink = new ScaleTransform3D(1, 1, 1, blinkCenter.X, blinkCenter.Y, blinkCenter.Z);
+        TranslateTransform3D? highlightDepth = null;
+        if (appearance.SpeciesId == PetSpeciesIds.Shinchan)
+        {
+            // 눈을 감으면 흰 반사광을 눈 안쪽으로 넣어 검은 눈매만 남긴다.
+            highlightDepth = new TranslateTransform3D();
+            blink.Changed += (_, _) => highlightDepth.OffsetZ = -.1 * Math.Clamp((.4 - blink.ScaleY) / .25, 0, 1);
+        }
         var eyeGroup = new Model3DGroup();
         var mouthGroup = new Model3DGroup();
         headGroup.Children.Add(eyeGroup);
@@ -251,7 +260,8 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
             {
                 if (sub.PartName == eyes || sub.PartName == mouth)
                     ProceduralPetMeshFactory.AddGeometry(sub.PartName == eyes ? eyeGroup : mouthGroup,
-                        sub.Geometry, ResolveSlotMaterial(sub.MaterialSlot), null);
+                        sub.Geometry, ResolveSlotMaterial(sub.MaterialSlot),
+                        sub.MaterialSlot == "eye_highlight" ? highlightDepth : null);
             }
             return ExpressionTriangles() - before;
         }

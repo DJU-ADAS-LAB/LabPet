@@ -14,6 +14,29 @@ namespace LabPet.Tests;
 [Collection("WpfUi")]
 public sealed class BlenderAssetPipelineTests
 {
+    [Theory]
+    [InlineData("default")]
+    [InlineData("sparkle")]
+    public void Shinchan_HidesEyeHighlightsDuringBlinkAndRestoresThem(string expression)
+    {
+        RunOnSta(() =>
+        {
+            var factory = new BlenderAssetPetMeshFactory(new ProceduralPetMeshFactory());
+            var rig = factory.BuildPetRig(new PetAppearance
+            {
+                SpeciesId = PetSpeciesIds.Shinchan, ExpressionId = expression
+            }, PetRigEffects.None);
+            var blink = Assert.IsType<ScaleTransform3D>(rig.EyeBlinkScale);
+            var highlights = GeometryModels(rig.RootModel)
+                .Where(model => model.Material is MaterialGroup && model.Transform is TranslateTransform3D)
+                .Select(model => (TranslateTransform3D)model.Transform).ToArray();
+            blink.ScaleY = .07;
+            var highlight = Assert.Single(highlights, transform => transform.OffsetZ < -.09);
+            blink.ScaleY = 1;
+            Assert.Equal(0, highlight.OffsetZ);
+        });
+    }
+
     [Fact]
     public void Shinchan_OutlineShowsOnlyBackFacesAndFollowsTheArms()
     {
