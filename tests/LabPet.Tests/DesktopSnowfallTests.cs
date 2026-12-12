@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Windows;
+using LabPet.Client.Interop;
 using LabPet.Client.Network;
 using LabPet.Client.Rendering.Snowfall;
 using LabPet.Client.Social;
@@ -123,6 +124,17 @@ public sealed class DesktopSnowfallTests : IDisposable
 
         sim.StartSnowing();
         Assert.Equal(DesktopSnowPhase.Snowing, sim.Phase);
+        // 시작 직후 화면 내부에 갑자기 눈송이가 생성되지 않고, 프레임 진행 시 화면 상단 밖(Y < 0)에서부터 내려와야 한다.
+        Assert.Equal(0, sim.ActiveFlakeCount);
+        sim.Advance(0.016);
+        Assert.True(sim.ActiveFlakeCount > 0);
+        foreach (var flake in sim.Flakes)
+        {
+            if (flake.Active)
+            {
+                Assert.True(flake.Y < 4.0);
+            }
+        }
 
         // 충분한 시간 동안 눈이 내려 세 표면에 적설되는지 검증
         for (var step = 0; step < 600; step++)
@@ -211,6 +223,24 @@ public sealed class DesktopSnowfallTests : IDisposable
             Assert.False(reloaded.IdleSnowEffectEnabled);
             Assert.Equal(loaded.PetId, reloaded.PetId);
         });
+    }
+
+    [Fact]
+    public void WindowScanner_DistinguishesStandardMaximizedFromBorderlessFullscreen()
+    {
+        var monitor = new Rect(0, 0, 1920, 1080);
+
+        // 작업표시줄 자동 숨김 상태에서 일반 최대화(크게보기) 창이 모니터 끝까지 덮어도 전체화면으로 오판하지 않음
+        var maximizedWithCaption = new ScannedWindowRect(1, new Rect(0, 0, 1920, 1080), IsStandardMaximized: true);
+        Assert.False(DesktopWindowSurfaceScanner.IsFullscreenCoveringMonitor(maximizedWithCaption, monitor));
+
+        // 제목표시줄 없는 보더리스 전체화면(F11, 전체화면 영상/게임)은 전체화면으로 정확히 판정
+        var borderlessFullscreen = new ScannedWindowRect(2, new Rect(0, 0, 1920, 1080), IsStandardMaximized: false);
+        Assert.True(DesktopWindowSurfaceScanner.IsFullscreenCoveringMonitor(borderlessFullscreen, monitor));
+
+        // 일반 최대화 창(작업표시줄 제외 영역)도 전체화면 아님
+        var workAreaWindow = new ScannedWindowRect(3, new Rect(0, 0, 1920, 1032), IsStandardMaximized: false);
+        Assert.False(DesktopWindowSurfaceScanner.IsFullscreenCoveringMonitor(workAreaWindow, monitor));
     }
 
     private static float SumHeights(SnowDriftSurface surface)

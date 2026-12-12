@@ -7,7 +7,7 @@ namespace LabPet.Client.Interop;
 /// <summary>
 /// Z-Order 순서대로 수집된 일반 데스크톱 창의 물리 픽셀 외곽 정보.
 /// </summary>
-internal readonly record struct ScannedWindowRect(long HandleKey, Rect BoundsPhysical);
+internal readonly record struct ScannedWindowRect(long HandleKey, Rect BoundsPhysical, bool IsStandardMaximized = false);
 
 /// <summary>
 /// 특정 모니터에 매핑된 가시 창 목록 및 전체화면 점유 여부 스냅샷.
@@ -23,7 +23,9 @@ internal readonly record struct MonitorDesktopSnapshot(
 /// </summary>
 internal static class DesktopWindowSurfaceScanner
 {
+    private const int GwlStyle = -16;
     private const int GwlExStyle = -20;
+    private const int WsCaption = 0x00C00000;
     private const int WsExToolWindow = 0x00000080;
     private const int WsExTransparent = 0x00000020;
     private const int WsExNoActivate = 0x08000000;
@@ -72,6 +74,10 @@ internal static class DesktopWindowSurfaceScanner
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsZoomed(IntPtr hWnd);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
     private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -152,7 +158,10 @@ internal static class DesktopWindowSurfaceScanner
                 return true;
             }
 
-            allVisibleWindows.Add(new ScannedWindowRect(hWnd.ToInt64(), bounds));
+            var style = GetWindowLong(hWnd, GwlStyle);
+            var isStandardMaximized = IsZoomed(hWnd) && (style & WsCaption) == WsCaption;
+
+            allVisibleWindows.Add(new ScannedWindowRect(hWnd.ToInt64(), bounds, isStandardMaximized));
             return true;
         }
 
@@ -175,10 +184,8 @@ internal static class DesktopWindowSurfaceScanner
 
                 monWindows.Add(win);
 
-                if (win.BoundsPhysical.Left <= monRect.Left + FullscreenEdgeTolerancePhysical
-                    && win.BoundsPhysical.Top <= monRect.Top + FullscreenEdgeTolerancePhysical
-                    && win.BoundsPhysical.Right >= monRect.Right - FullscreenEdgeTolerancePhysical
-                    && win.BoundsPhysical.Bottom >= monRect.Bottom - FullscreenEdgeTolerancePhysical)
+                // 제목 표시줄이 있는 일반 최대화(크게보기) 창은 작업표시줄 자동 숨김 환경에서도 전체화면 억제로 오판하지 않는다.
+                if (IsFullscreenCoveringMonitor(win, monRect))
                 {
                     hasFullscreen = true;
                 }
@@ -189,6 +196,13 @@ internal static class DesktopWindowSurfaceScanner
 
         return snapshots;
     }
+
+    internal static bool IsFullscreenCoveringMonitor(ScannedWindowRect win, Rect monRect)
+        => !win.IsStandardMaximized
+           && win.BoundsPhysical.Left <= monRect.Left + FullscreenEdgeTolerancePhysical
+           && win.BoundsPhysical.Top <= monRect.Top + FullscreenEdgeTolerancePhysical
+           && win.BoundsPhysical.Right >= monRect.Right - FullscreenEdgeTolerancePhysical
+           && win.BoundsPhysical.Bottom >= monRect.Bottom - FullscreenEdgeTolerancePhysical;
 
     private static bool IsWindowCloaked(IntPtr hWnd)
     {

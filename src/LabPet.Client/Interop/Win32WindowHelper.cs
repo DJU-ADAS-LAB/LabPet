@@ -484,12 +484,12 @@ public static partial class Win32WindowHelper
     }
 
     /// <summary>
-    /// 전체화면 Direct3D 게임, 전체화면 동영상(BUSY), 발표 모드 등 방해 금지 상태인지 판정한다.
+    /// 독점 Direct3D 전체화면 게임(QUNS_RUNNING_D3D_FULL_SCREEN) 또는 발표 모드(QUNS_PRESENTATION_MODE)인지 판정한다.
+    /// 일반 창/영상 전체화면은 모니터별 <see cref="DesktopWindowSurfaceScanner"/>가 개별 판정하므로 광범위한 QUNS_BUSY는 전역 차단하지 않는다.
     /// </summary>
     internal static bool IsFullscreenOrPresentationActive()
     {
-        // QUNS_BUSY(2), QUNS_RUNNING_D3D_FULL_SCREEN(3), QUNS_PRESENTATION_MODE(4)
-        const int qunsBusy = 2;
+        // QUNS_RUNNING_D3D_FULL_SCREEN(3), QUNS_PRESENTATION_MODE(4)
         const int qunsRunningD3dFullScreen = 3;
         const int qunsPresentationMode = 4;
 
@@ -497,7 +497,7 @@ public static partial class Win32WindowHelper
         {
             if (SHQueryUserNotificationState(out var state) == 0)
             {
-                return state is qunsBusy or qunsRunningD3dFullScreen or qunsPresentationMode;
+                return state is qunsRunningD3dFullScreen or qunsPresentationMode;
             }
         }
         catch

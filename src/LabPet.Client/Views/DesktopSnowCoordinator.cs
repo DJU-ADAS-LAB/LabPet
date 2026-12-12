@@ -17,6 +17,7 @@ internal sealed class DesktopSnowCoordinator : IDisposable
 {
     private static readonly TimeSpan SnowingFrameInterval = TimeSpan.FromMilliseconds(33); // 약 30fps
     private static readonly TimeSpan MeltingFrameInterval = TimeSpan.FromMilliseconds(16); // 약 60fps (마우스 흩날림 반응성)
+    private static readonly TimeSpan SuppressedRetryInterval = TimeSpan.FromSeconds(1.5); // 일시 억제 해제 감지용 저부하 폴링(수면 중 세션 없을 때만 가동)
     private const double SnowingSurfaceScanIntervalSeconds = 0.50;
     private const double MeltingSurfaceScanIntervalSeconds = 0.20;
 
@@ -37,6 +38,7 @@ internal sealed class DesktopSnowCoordinator : IDisposable
     private readonly PetWindow _petWindow;
     private readonly ISystemActivityStateProvider _activityState;
     private readonly DispatcherTimer _frameTimer;
+    private readonly DispatcherTimer _retryTimer;
     private readonly Dictionary<string, MonitorSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
 
     private bool _isEnabled = true;
@@ -63,9 +65,21 @@ internal sealed class DesktopSnowCoordinator : IDisposable
         };
         _frameTimer.Tick += OnFrameTick;
 
+        _retryTimer = new DispatcherTimer(DispatcherPriority.Background, _petWindow.Dispatcher)
+        {
+            Interval = SuppressedRetryInterval
+        };
+        _retryTimer.Tick += OnRetryTick;
+
+        _isSleeping = _petWindow.IsLocalSleeping;
         _petWindow.LocalSleepStateChanged += OnPetSleepStateChanged;
         _petWindow.Closing += OnPetWindowClosing;
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+
+        if (_isSleeping && _isEnabled && !_isPomodoroFocusing)
+        {
+            TryStartSnowing();
+        }
     }
 
     internal void SetEnabled(bool enabled)
@@ -146,14 +160,18 @@ internal sealed class DesktopSnowCoordinator : IDisposable
 
     private void TryStartSnowing()
     {
-        if (_disposed || !_isEnabled || _isPomodoroFocusing || !_petWindow.IsVisible)
+        if (_disposed || !_isEnabled || _isPomodoroFocusing || !_isSleeping)
         {
+            _retryTimer.Stop();
             return;
         }
 
-        if (_activityState.IsSessionLocked || _activityState.IsSystemSuspended
+        if (!_petWindow.IsVisible
+            || _activityState.IsSessionLocked
+            || _activityState.IsSystemSuspended
             || Win32WindowHelper.IsFullscreenOrPresentationActive())
         {
+            EnsureRetryTimerIfSleeping();
             return;
         }
 
@@ -162,6 +180,7 @@ internal sealed class DesktopSnowCoordinator : IDisposable
             var monitors = Win32WindowHelper.GetAllMonitors();
             if (monitors.Count == 0)
             {
+                EnsureRetryTimerIfSleeping();
                 return;
             }
 
@@ -186,13 +205,16 @@ internal sealed class DesktopSnowCoordinator : IDisposable
 
                 session.Simulation.StartSnowing();
                 ApplySnapshotToSession(session, snapshot, petHeadPhysical);
+                session.Overlay.RequestRedraw();
             }
 
             if (_sessions.Count == 0)
             {
+                EnsureRetryTimerIfSleeping();
                 return;
             }
 
+            _retryTimer.Stop();
             _lastTickTimestamp = Stopwatch.GetTimestamp();
             _secondsSinceSurfaceScan = 0.0;
             _frameTimer.Interval = SnowingFrameInterval;
@@ -204,12 +226,13 @@ internal sealed class DesktopSnowCoordinator : IDisposable
         catch (Exception ex)
         {
             CrashLogWriter.Write("DesktopSnowCoordinator.Start", ex);
-            StopAllImmediately();
+            StopAllImmediately(allowRetryWhileSleeping: false);
         }
     }
 
     private void BeginMeltingAll()
     {
+        _retryTimer.Stop();
         if (_sessions.Count == 0)
         {
             return;
@@ -229,17 +252,49 @@ internal sealed class DesktopSnowCoordinator : IDisposable
         }
     }
 
+    private void OnRetryTick(object? sender, EventArgs e)
+    {
+        if (_disposed || !_isSleeping || !_isEnabled || _isPomodoroFocusing || _sessions.Count > 0)
+        {
+            _retryTimer.Stop();
+            return;
+        }
+
+        TryStartSnowing();
+    }
+
+    private void EnsureRetryTimerIfSleeping()
+    {
+        if (!_disposed && _isSleeping && _isEnabled && !_isPomodoroFocusing && _sessions.Count == 0)
+        {
+            if (!_retryTimer.IsEnabled)
+            {
+                _retryTimer.Start();
+            }
+        }
+        else
+        {
+            _retryTimer.Stop();
+        }
+    }
+
     private void OnFrameTick(object? sender, EventArgs e)
     {
         if (_disposed || _sessions.Count == 0)
         {
-            StopAllImmediately();
+            StopAllImmediately(allowRetryWhileSleeping: _isSleeping);
             return;
         }
 
-        if (!_isEnabled || _isPomodoroFocusing || _activityState.IsSessionLocked || _activityState.IsSystemSuspended)
+        if (!_isEnabled || _isPomodoroFocusing)
         {
-            StopAllImmediately();
+            StopAllImmediately(allowRetryWhileSleeping: false);
+            return;
+        }
+
+        if (_activityState.IsSessionLocked || _activityState.IsSystemSuspended)
+        {
+            StopAllImmediately(allowRetryWhileSleeping: _isSleeping);
             return;
         }
 
@@ -268,14 +323,14 @@ internal sealed class DesktopSnowCoordinator : IDisposable
                 _secondsSinceSurfaceScan = 0.0;
                 if (Win32WindowHelper.IsFullscreenOrPresentationActive())
                 {
-                    StopAllImmediately();
+                    StopAllImmediately(allowRetryWhileSleeping: _isSleeping);
                     return;
                 }
 
                 RefreshAllMonitorSurfaces();
                 if (_sessions.Count == 0)
                 {
-                    StopAllImmediately();
+                    StopAllImmediately(allowRetryWhileSleeping: _isSleeping);
                     return;
                 }
             }
@@ -325,7 +380,7 @@ internal sealed class DesktopSnowCoordinator : IDisposable
         var monitors = Win32WindowHelper.GetAllMonitors();
         if (monitors.Count == 0)
         {
-            StopAllImmediately();
+            StopAllImmediately(allowRetryWhileSleeping: _isSleeping);
             return;
         }
 
@@ -455,23 +510,30 @@ internal sealed class DesktopSnowCoordinator : IDisposable
         }
     }
 
-    private void StopAllImmediately()
+    private void StopAllImmediately(bool allowRetryWhileSleeping = false)
     {
         _frameTimer.Stop();
         _lastTickTimestamp = 0;
         _secondsSinceSurfaceScan = 0.0;
 
-        if (_sessions.Count == 0)
+        if (_sessions.Count > 0)
         {
-            return;
+            foreach (var session in _sessions.Values)
+            {
+                session.Dispose();
+            }
+
+            _sessions.Clear();
         }
 
-        foreach (var session in _sessions.Values)
+        if (allowRetryWhileSleeping)
         {
-            session.Dispose();
+            EnsureRetryTimerIfSleeping();
         }
-
-        _sessions.Clear();
+        else
+        {
+            _retryTimer.Stop();
+        }
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
@@ -483,9 +545,18 @@ internal sealed class DesktopSnowCoordinator : IDisposable
 
         _petWindow.Dispatcher.BeginInvoke(() =>
         {
-            if (!_disposed && _sessions.Count > 0)
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_sessions.Count > 0)
             {
                 RefreshAllMonitorSurfaces();
+            }
+            else if (_isSleeping && _isEnabled && !_isPomodoroFocusing)
+            {
+                TryStartSnowing();
             }
         });
     }
@@ -500,17 +571,19 @@ internal sealed class DesktopSnowCoordinator : IDisposable
         }
 
         _disposed = true;
+        _frameTimer.Tick -= OnFrameTick;
+        _retryTimer.Tick -= OnRetryTick;
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _petWindow.LocalSleepStateChanged -= OnPetSleepStateChanged;
         _petWindow.Closing -= OnPetWindowClosing;
 
         if (_petWindow.Dispatcher.CheckAccess())
         {
-            StopAllImmediately();
+            StopAllImmediately(allowRetryWhileSleeping: false);
         }
         else if (!_petWindow.Dispatcher.HasShutdownStarted)
         {
-            _petWindow.Dispatcher.Invoke(StopAllImmediately);
+            _petWindow.Dispatcher.Invoke(() => StopAllImmediately(allowRetryWhileSleeping: false));
         }
     }
 }

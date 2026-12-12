@@ -55,7 +55,7 @@ public sealed class DesktopSnowSimulation
     private const int MinActiveFlakes = 110;
     private const int MaxActiveFlakes = 200;
     private const int MaxSheddingParticles = 420;
-    private const double RampUpDurationSeconds = 15.0;
+    private const double RampUpDurationSeconds = 6.0;
     private const double SurfaceMoveThresholdDip = 4.0;
     private const double SurfaceWidthChangeThresholdDip = 10.0;
     private const float BaseMeltRateDipPerSec = 2.6f;
