@@ -101,13 +101,13 @@ def face_point(x, y, z):
 
 def sculpt_head():
     # 코의 오목한 지점에서 시작해 볼, 턱, 귀 뒤, 정수리 순으로 돈다.
-    border = contour((282, 362), [
-        ((279, 410), (138, 382), (62, 518), 6),
-        ((-13, 650), (20, 804), (143, 874), 9),
+    border = contour((264, 354), [
+        ((245, 418), (121, 396), (63, 522), 7),
+        ((0, 652), (20, 804), (143, 874), 8),
         ((323, 976), (773, 896), (1043, 809), 11),
         ((1140, 772), (1170, 569), (1102, 409), 6),
         ((1026, 211), (835, 73), (640, 80), 9),
-        ((425, 74), (289, 183), (282, 362), 9),
+        ((425, 74), (302, 193), (264, 354), 9),
     ])
     # 앞면은 볼의 비대칭을 보존하고 뒤로 갈수록 둥근 두개골에 수렴시킨다.
     def section(t, angle):
@@ -117,19 +117,22 @@ def sculpt_head():
         front = max(0, sin(t))
         back = max(0, -sin(t))
         radius = cos(t)
-        blend = back * (2 - back)
+        # 측면 윤곽에서 앞뒤 단면의 접선이 이어지도록 뒤통수를 점진적으로 혼합한다.
+        blend = back * back * (3 - 2 * back)
         px = x + blend * (643 + 485 * cos(theta) - x)
         py = y + blend * (499 + 420 * sin(theta) - y)
-        px = px * radius + (1 - radius) * (632 - 89 * front)
+        px = px * radius + (1 - radius) * (632 - 24 * front)
         py = py * radius + (1 - radius) * (494 + 38 * front)
         jaw = max(0, (y - 610) / 310)**2
-        z = .061 + .527 * sin(t) + (.16 * cheek + .251 * jaw + .036) * radius**3
-        # 볼에서 눈 쪽으로 모이는 단면이 눈매와 입을 꺾지 않도록 앞면 깊이를 완화한다.
-        forehead = .59 - .00000058 * (px - 543)**2 - .00000112 * (py - 532)**2
-        z += (forehead - z) * min(1, front**2 * 1.3)
-        # 정면 윤곽을 유지하면서 눈 아래에서 볼이 앞으로 나오고 턱으로 둥글게 말리게 한다.
-        fullness = exp(-((px - 227) / 407)**2 - ((py - 810) / 183)**2)
-        z += front * (.227 * fullness - .021)
+        cheek = cheek * cheek * (3 - 2 * cheek)
+        z = .061 + (.527 - .21 * front) * sin(t) + (.042 * cheek + .097 * jaw + .036) * radius**3
+        # 두 눈과 입이 같은 곡면을 따르게 해 고개를 돌릴 때 먼 쪽이 자연스럽게 가려지게 한다.
+        dome = .559 - .00000117 * (px - 611)**2 - .00000103 * (py - 493)**2
+        cheek_pad = exp(-((px - 526) / 388)**2 - ((py - 799) / 177)**2)
+        weight = min(1, front / .75)
+        weight = weight * weight * (3 - 2 * weight)
+        bridge = exp(-((px - 608) / 178)**2 - ((py - 443) / 211)**2)
+        z += weight * (dome + .126 * cheek_pad + .045 * bridge - z)
         return face_point(px, py, z)
 
     angles = [-1.38, -1.19, -.98, -.75, -.5, -.24, 0, .17, .35, .53, .68, .81, .94, 1.07, 1.21, 1.38]
@@ -186,7 +189,7 @@ def build_shinchan():
             ((1301, 794), (1234, 882), (1065, 815), 8),
             ((1005, 776), (1008, 694), (1035, 624), 5),
         ])
-        offset = .258 if side < 0 else 0
+        offset = .315 if side < 0 else 0
 
         # 귀 바깥은 뒤로 기울이고 안쪽 뿌리는 볼 표면 아래까지 이으며 두 귀의 높이를 맞춘다.
         def section(t, angle):
@@ -258,7 +261,7 @@ def build_shinchan():
         else:
             upper = [(x + 349, y + 22 + .085*(x - 454)) for x, y in upper]
             lower = [(x + 349, y + 22 + .085*(x - 454)) for x, y in lower]
-        details.append(face_strip("ink", upper, lower, .021, 4))
+        details.append(face_strip("ink", upper, lower, .026, 4))
         arch = contour((307, 363), [((391, 233), (486, 241), (559, 366), 20)])
         if side > 0:
             arch = [(x * 1.14 + 304, y + 20 + .105*(x - 307)) for x, y in arch]
@@ -283,7 +286,8 @@ def build_shinchan():
             mouth = stroke("nose_dark", [(-.24, .252, .008), (-.16, .187, .015),
                                          (-.074, .19, .015), (.001, .255, .008)])
         else:
-            mouth = patch("plum", -.335, .21, .099, .071, .012, .99)
+            # 옆에서 입이 턱 끝으로 처지거나 길게 찌그러지지 않도록 조정한다.
+            mouth = patch("plum", -.322, .23, .089, .071, .009, 1.19)
         expressions.append(join_part_group("Mouth_" + mood, [mouth]))
 
     parts = [join_part_group("Head", [*head_parts, *details]), *expressions]
