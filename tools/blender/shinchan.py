@@ -123,16 +123,17 @@ def sculpt_head():
         py = y + blend * (499 + 420 * sin(theta) - y)
         px = px * radius + (1 - radius) * (632 - 24 * front)
         py = py * radius + (1 - radius) * (494 + 38 * front)
-        jaw = max(0, (y - 610) / 310)**2
+        # 외곽에서 중앙까지 하나의 타원 단면을 유지하고, 턱의 깊이는 안쪽으로 갈수록 줄인다.
+        jaw = max(0, (y - 588) / 332)**2
         cheek = cheek * cheek * (3 - 2 * cheek)
-        z = .061 + (.527 - .21 * front) * sin(t) + (.042 * cheek + .097 * jaw + .036) * radius**3
-        # 두 눈과 입이 같은 곡면을 따르게 해 고개를 돌릴 때 먼 쪽이 자연스럽게 가려지게 한다.
-        dome = .559 - .00000117 * (px - 611)**2 - .00000103 * (py - 493)**2
-        cheek_pad = exp(-((px - 526) / 388)**2 - ((py - 799) / 177)**2)
-        weight = min(1, front / .75)
-        weight = weight * weight * (3 - 2 * weight)
-        bridge = exp(-((px - 608) / 178)**2 - ((py - 443) / 211)**2)
-        z += weight * (dome + .126 * cheek_pad + .045 * bridge - z)
+        z = .078 + .503 * sin(t) + (.063 * cheek + .154 * jaw) * radius**3
+        # 볼 아래쪽을 넓게 받쳐 이마와 턱 사이에 평평한 면이 남지 않게 한다.
+        fullness = exp(-((px - 416) / 415)**2 - ((py - 813) / 202)**2)
+        # 눈 주변은 외곽의 비대칭이 눈매까지 꺾지 않도록 타원체 중앙으로 부드럽게 연결한다.
+        face = .576 - .00000107 * (px - 611)**2 - .00000092 * (py - 497)**2
+        bridge = exp(-((px - 608) / 182)**2 - ((py - 454) / 211)**2)
+        weight = 1 - (1 - front**2)**3
+        z += weight * (face + .035 * bridge + .125 * fullness - z)
         return face_point(px, py, z)
 
     angles = [-1.38, -1.19, -.98, -.75, -.5, -.24, 0, .17, .35, .53, .68, .81, .94, 1.07, 1.21, 1.38]
@@ -287,7 +288,7 @@ def build_shinchan():
                                          (-.074, .19, .015), (.001, .255, .008)])
         else:
             # 옆에서 입이 턱 끝으로 처지거나 길게 찌그러지지 않도록 조정한다.
-            mouth = patch("plum", -.322, .23, .089, .071, .009, 1.19)
+            mouth = patch("plum", -.322, .239, .089, .071, .009, 1.19)
         expressions.append(join_part_group("Mouth_" + mood, [mouth]))
 
     parts = [join_part_group("Head", [*head_parts, *details]), *expressions]
