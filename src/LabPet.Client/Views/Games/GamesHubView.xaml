@@ -5,6 +5,11 @@
              xmlns:vm="clr-namespace:LabPet.Client.ViewModels">
 
     <UserControl.Resources>
+        <!-- 게임 목록 전용: 카드와 높낮이, 손가위, 타자 키보드, 사다리 추첨 경로 -->
+        <Geometry x:Key="IconCardsGeometry">M2,4 L13,4 Q15,4 15,6 L15,20 Q15,22 13,22 L2,22 Q0,22 0,20 L0,6 Q0,4 2,4 Z M4,9 L7,6 10,9 M7,6 L7,14 M18,3 L21,0 24,3 M21,0 L21,9 M18,17 L21,20 24,17 M21,12 L21,20</Geometry>
+        <Geometry x:Key="IconHandScissorsGeometry">M8,13 L5,5 C4,2 7,1 8,4 L11,11 L14,4 C15,1 18,2 17,5 L15,12 L17,12 C18,12 19,13 19,15 C21,15 22,16 22,18 L22,19 C22,23 19,25 15,25 L12,25 C9,25 7,23 6,21 L3,17 C1,15 3,12 5,14 L9,18 M15,12 L15,16 C15,18 19,18 19,15 M9,18 C11,16 14,17 14,20</Geometry>
+        <Geometry x:Key="IconKeyboardGeometry">M2,7 L26,7 Q28,7 28,9 L28,23 Q28,25 26,25 L2,25 Q0,25 0,23 L0,9 Q0,7 2,7 Z M4,12 L5,12 M10,12 L11,12 M16,12 L17,12 M22,12 L23,12 M4,17 L5,17 M10,17 L11,17 M16,17 L17,17 M22,17 L23,17 M8,21 L20,21 M7,1 L11,1 M15,1 L19,1 M23,1 L27,1</Geometry>
+        <Geometry x:Key="IconLadderGeometry">M2,1 L2,23 M12,1 L12,23 M22,1 L22,23 M2,6 L12,6 M12,11 L22,11 M2,17 L12,17 M0,1 L4,1 M10,1 L14,1 M20,1 L24,1 M0,23 L4,23 M10,23 L14,23 M20,23 L24,23</Geometry>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <games:EnumEqualsConverter x:Key="EnumEquals" />
         <games:EnumToVisibilityConverter x:Key="EnumToVis" />
