@@ -95,6 +95,10 @@ def export_character(directory, objects, meta):
                 t = (v.co - start).dot(axis) / axis.length_squared
                 base = smooth((t + 0.13) / 0.50)
                 tip = smooth((t - 0.32) / 0.55)
+                if species == "kkumdori" and part.endswith("Arm"):
+                    # 몸통에 묻힌 어깨 안쪽만 고정하고 둥근 바깥쪽은 팔을 따라 움직인다.
+                    base = smooth((abs(v.co.x) - .12 + .8 * (-v.co.z - .31)) / .26)
+                    tip = smooth((-v.co.z - .49) / .16)
                 weights = {parent: 1-base, part: base*(1-tip), part+"Tip": base*tip}
             elif part == "Head" and "Body" not in parts:
                 side = "LeftArm" if v.co.x < 0 else "RightArm"
@@ -125,6 +129,8 @@ def export_character(directory, objects, meta):
         limit = {"mochi_spirit": 62, "fluffy_cloud": 52, "chiikawa": 60, "pink_reference": 60, "usagi": 85}.get(species, 78)
         if b.name.endswith(("Ear", "EarTip")):
             limit = 38 if species == "usagi" else 48
+        if species == "kkumdori" and b.name == "LeftArm":
+            limit = 116
         b["limit"] = limit
         constraint = rig.pose.bones[b.name].constraints.new("LIMIT_ROTATION")
         constraint.owner_space = "LOCAL"
@@ -136,8 +142,14 @@ def export_character(directory, objects, meta):
 
     # 독립 뷰어에서도 굽힘 및 바인드 자세 복원을 확인할 수 있는 관절 인사 클립.
     wave = rig.pose.bones.get("Joint_LeftArm") or rig.pose.bones["Joint_LeftPaw"]
-    axis = wave.bone.matrix_local.to_quaternion().inverted() @ blender_point((0, 0, 1))
-    for frame, angle in ((1, 0), (7, -46), (12, -25), (17, -48), (24, 0)):
+    direction = (0, 0, 1)
+    keys = ((1, 0), (7, -46), (12, -25), (17, -48), (24, 0))
+    if species == "kkumdori":
+        # 짧은 팔이 머리에 가려지지 않도록 바깥쪽으로 크게 들어 인사한다.
+        direction = (.55, 0, .835)
+        keys = ((1, 0), (6, -108), (11, -81), (16, -102), (24, 0))
+    axis = wave.bone.matrix_local.to_quaternion().inverted() @ blender_point(direction)
+    for frame, angle in keys:
         wave.rotation_quaternion = Quaternion(axis, math.radians(angle))
         wave.keyframe_insert("rotation_quaternion", frame=frame)
     rig.animation_data.action.name = "Wave"
@@ -148,5 +160,5 @@ def export_character(directory, objects, meta):
         obj.select_set(True)
     os.makedirs(directory, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(directory, "model.glb"), export_format="GLB",
-                              use_selection=True, export_extras=True, export_texcoords=False,
+                              use_selection=True, export_extras=True, export_texcoords=species == "kkumdori",
                               export_force_sampling=False, export_animation_mode="ACTIONS")

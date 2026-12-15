@@ -1,0 +1,48 @@
+{
+  "coordinateSystem": "WPF_Y_UP_Z_FRONT",
+  "unitScale": 1,
+  "originOffset": {
+    "x": 0,
+    "y": 0,
+    "z": 0
+  },
+  "headPivot": {
+    "x": 0,
+    "y": -0.253,
+    "z": 0
+  },
+  "headSocket": {
+    "x": 0,
+    "y": 0.71,
+    "z": 0
+  },
+  "headRadiusX": 0.69,
+  "eyeBlinkCenter": {
+    "x": 0,
+    "y": 0.14,
+    "z": 0.55
+  },
+  "auraSocket": {
+    "x": 0,
+    "y": 0,
+    "z": 0
+  },
+  "leftArmPivot": {
+    "x": -0.27,
+    "y": -0.326,
+    "z": 0.19
+  },
+  "rightArmPivot": {
+    "x": 0.27,
+    "y": -0.326,
+    "z": 0.19
+  },
+  "shadowY": -0.971,
+  "shadowRadiusX": 0.54,
+  "shadowRadiusZ": 0.36,
+  "nameplateAnchor": {
+    "x": 0,
+    "y": -0.971,
+    "z": 0.33
+  }
+}

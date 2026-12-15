@@ -31,6 +31,8 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
     private static readonly Material FrozenPeachMaterial = CreateFrozenCartoonMaterial(Color.FromRgb(255, 193, 155));
     private static readonly Material FrozenLemonMaterial = CreateFrozenCartoonMaterial(Color.FromRgb(252, 242, 111));
     private static readonly Material FrozenInkMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(10, 7, 13));
+    private static readonly Material FrozenStarMaterial = CreateFrozenClayMaterial(Color.FromRgb(107, 159, 219), null, 12, 52);
+    private static readonly Material FrozenBlushMaterial = CreateFrozenBlushMaterial();
     private static readonly Material FrozenPlumMaterial = CreateFrozenCartoonMaterial(Color.FromRgb(128, 51, 66));
     private static readonly Material FrozenOutlineMaterial = CreateFrozenDiffuseMaterial(Color.FromRgb(78, 40, 36));
     private static readonly Material FrozenEyeHighlightMaterial = CreateFrozenClayMaterial(Colors.White, Color.FromRgb(85, 85, 85), 76, 190);
@@ -163,6 +165,8 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
                 "peach" => FrozenPeachMaterial,
                 "lemon" => FrozenLemonMaterial,
                 "ink" => FrozenInkMaterial,
+                "star_blue" => FrozenStarMaterial,
+                "blush" => FrozenBlushMaterial,
                 "plum" => FrozenPlumMaterial,
                 _ => bodyMat
             };
@@ -236,7 +240,7 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
         var blinkCenter = metadata.EyeBlinkCenter;
         var blink = new ScaleTransform3D(1, 1, 1, blinkCenter.X, blinkCenter.Y, blinkCenter.Z);
         TranslateTransform3D? highlightDepth = null;
-        if (appearance.SpeciesId == PetSpeciesIds.Shinchan)
+        if (appearance.SpeciesId is PetSpeciesIds.Shinchan or PetSpeciesIds.Kkumdori)
         {
             // 눈을 감으면 흰 반사광을 눈 안쪽으로 넣어 검은 눈매만 남긴다.
             highlightDepth = new TranslateTransform3D();
@@ -911,6 +915,17 @@ public sealed class BlenderAssetPetMeshFactory : IPetMeshFactory
 
         group.Freeze();
         return group;
+    }
+
+    private static Material CreateFrozenBlushMaterial()
+    {
+        var brush = new RadialGradientBrush();
+        brush.GradientStops.Add(new(Color.FromArgb(166, 217, 78, 31), 0));
+        brush.GradientStops.Add(new(Color.FromArgb(70, 247, 113, 49), .5));
+        brush.GradientStops.Add(new(Color.FromArgb(0, 255, 143, 62), 1));
+        var material = new DiffuseMaterial(brush);
+        material.Freeze();
+        return material;
     }
 
     private static Material CreateFrozenCartoonMaterial(Color color)

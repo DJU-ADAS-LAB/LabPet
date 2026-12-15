@@ -2664,6 +2664,9 @@ def main():
     if "all" in targets or "shinchan" in targets:
         from shinchan import build_shinchan
         build_shinchan()
+    if "all" in targets or "kkumdori" in targets:
+        from kkumdori import build_kkumdori
+        build_kkumdori()
     if "all" in targets or "accessories" in targets:
         build_accessories()
     if "all" in targets or "effects" in targets:

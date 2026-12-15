@@ -25,7 +25,8 @@ public static class PetCustomizationCatalog
         new(PetSpeciesIds.Joey, "리처드", "노란 오리와 곰 문양 티셔츠", "#FFD029"),
         new(PetSpeciesIds.PinkReference, "카니", "파스텔 핑크 머리와 게 집게발 귀, 삐죽 머리털이 매력적인 캐릭터", "#FFF5F7"),
         new(PetSpeciesIds.Usagi, "우사기", "따뜻한 크림 옐로우 몸통과 쫑긋 솟은 긴 토끼 귀", "#FFF7CC"),
-        new(PetSpeciesIds.Shinchan, "짱구", "굵은 눈썹과 통통한 볼, 빨간 티셔츠와 노란 반바지", "#E33749")
+        new(PetSpeciesIds.Shinchan, "짱구", "굵은 눈썹과 통통한 볼, 빨간 티셔츠와 노란 반바지", "#E33749"),
+        new(PetSpeciesIds.Kkumdori, "꿈돌이", "파란 별 안테나와 발그레한 두 볼을 가진 대전의 마스코트", "#FFCF82")
     ];
 
     public static IReadOnlyList<CustomizationOption> BodyColors { get; } =
@@ -38,7 +39,8 @@ public static class PetCustomizationCatalog
         new("#E6F4FF", "소다 솜사탕", "맑은 하늘 파스텔", "#E6F4FF"),
         new("#E9F7E8", "말차 밀크", "포근한 민트 그린", "#E9F7E8"),
         new("#F3E8FF", "라벤더", "은은한 연보라 클레이", "#F3E8FF"),
-        new("#FFF7CC", "버터 옐로우", "달콤한 레몬 크림", "#FFF7CC")
+        new("#FFF7CC", "버터 옐로우", "달콤한 레몬 크림", "#FFF7CC"),
+        new("#FFCF82", "별빛 노랑", "꿈돌이의 따뜻한 노란색", "#FFCF82")
     ];
 
     public static IReadOnlyList<CustomizationOption> AccentColors { get; } =

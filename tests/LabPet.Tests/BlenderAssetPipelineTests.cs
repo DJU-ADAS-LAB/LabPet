@@ -15,6 +15,33 @@ namespace LabPet.Tests;
 public sealed class BlenderAssetPipelineTests
 {
     [Fact]
+    public void Kkumdori_KeepsStarAndBlushWhenChangingExpression()
+    {
+        RunOnSta(() =>
+        {
+            var option = Assert.Single(PetCustomizationCatalog.Species, s => s.Id == PetSpeciesIds.Kkumdori);
+            Assert.Contains(option.Id, PetSpeciesIds.All);
+            Assert.Contains(PetCustomizationCatalog.BodyColors, c => c.Id == option.PreviewHex);
+            var appearance = new PetAppearance { SpeciesId = option.Id, BodyColorHex = option.PreviewHex! };
+            var rig = new BlenderAssetPetMeshFactory(new ProceduralPetMeshFactory()).BuildPetRig(appearance);
+            var skin = Assert.IsType<PetSkinInstance>(rig.Skin);
+            var head = skin.Asset.Mesh.SubMeshes.Where(m => m.PartName == "Head").ToArray();
+            var star = Assert.Single(head, m => m.MaterialSlot == "star_blue");
+            Assert.True(star.Geometry.Bounds.Y > .6);
+            var blush = Assert.Single(head, m => m.MaterialSlot == "blush").Geometry;
+            Assert.Equal(blush.Positions.Count, blush.TextureCoordinates.Count);
+            foreach (var expression in new[] { "happy", "sleepy", "sparkle", "default" })
+            {
+                appearance.ExpressionId = expression;
+                Assert.True(rig.TryUpdateAppearance(appearance));
+                var models = GeometryModels(rig.RootModel).ToArray();
+                Assert.Contains(models, m => m.Geometry == star.Geometry);
+                Assert.Contains(models, m => m.Geometry == blush);
+            }
+        });
+    }
+
+    [Fact]
     public void Shinchan_ExpressionChangesStayWithinTriangleBudgetWithAccessories()
     {
         RunOnSta(() =>
@@ -86,6 +113,7 @@ public sealed class BlenderAssetPipelineTests
     [InlineData(PetSpeciesIds.Chiikawa)]
     [InlineData(PetSpeciesIds.ChibiCat)]
     [InlineData(PetSpeciesIds.Shinchan)]
+    [InlineData(PetSpeciesIds.Kkumdori)]
     public void Snowball_HandPositionIncludesBodyTransformOnce(string species)
     {
         RunOnSta(() =>
@@ -116,6 +144,7 @@ public sealed class BlenderAssetPipelineTests
     [InlineData(PetSpeciesIds.Chiikawa)]
     [InlineData(PetSpeciesIds.ChibiCat)]
     [InlineData(PetSpeciesIds.Shinchan)]
+    [InlineData(PetSpeciesIds.Kkumdori)]
     public void Snowball_ReleasesTypingIkAndReturnsHandToKeyboard(string species)
     {
         RunOnSta(() =>
@@ -302,6 +331,7 @@ public sealed class BlenderAssetPipelineTests
     [InlineData(PetSpeciesIds.Usagi)]
     [InlineData(PetSpeciesIds.PinkReference)]
     [InlineData(PetSpeciesIds.Shinchan)]
+    [InlineData(PetSpeciesIds.Kkumdori)]
     public void WeightedSkin_BendsFiniteVerticesAndKeepsOtherPetInBindPose(string species)
     {
         RunOnSta(() =>
@@ -353,6 +383,7 @@ public sealed class BlenderAssetPipelineTests
     [InlineData(PetSpeciesIds.Joey)]
     [InlineData(PetSpeciesIds.PinkReference)]
     [InlineData(PetSpeciesIds.Shinchan)]
+    [InlineData(PetSpeciesIds.Kkumdori)]
     public void UnifiedTypingKeyboard_AttachesSingleDeskKeyboardAndAnimatesTowardIt(string species)
     {
         RunOnSta(() =>
@@ -442,6 +473,7 @@ public sealed class BlenderAssetPipelineTests
     [InlineData(PetSpeciesIds.Joey)]
     [InlineData(PetSpeciesIds.PinkReference)]
     [InlineData(PetSpeciesIds.Shinchan)]
+    [InlineData(PetSpeciesIds.Kkumdori)]
     public void TypingKeyboard_RaisesToSpeciesArmHeightAndReturnsCleanlyWhenIdle(string species)
     {
         RunOnSta(() =>
@@ -480,7 +512,7 @@ public sealed class BlenderAssetPipelineTests
             Assert.NotNull(rig.TypingKeyboardScale);
             Assert.True(rig.TypingKeyboardScale!.ScaleX > 0.8);
 
-            if (species is PetSpeciesIds.ChibiCat or PetSpeciesIds.FluffyPuppy or PetSpeciesIds.Shinchan)
+            if (species is PetSpeciesIds.ChibiCat or PetSpeciesIds.FluffyPuppy or PetSpeciesIds.Shinchan or PetSpeciesIds.Kkumdori)
             {
                 var bodyTransform = rig.BodyTransform?.Value ?? Matrix3D.Identity;
                 var keyboardModels = GeometryModels(keyboard).ToHashSet();
@@ -522,6 +554,7 @@ public sealed class BlenderAssetPipelineTests
     [InlineData(PetSpeciesIds.Usagi)]
     [InlineData(PetSpeciesIds.PinkReference)]
     [InlineData(PetSpeciesIds.Shinchan)]
+    [InlineData(PetSpeciesIds.Kkumdori)]
     public void BuildPetRig_LoadsShippedBlenderAssetsForAllFourSpecies(string speciesId)
     {
         RunOnSta(() =>

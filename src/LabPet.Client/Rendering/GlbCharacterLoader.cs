@@ -120,9 +120,9 @@ internal sealed class GlbCharacterLoader
                 {
                     mesh.Positions = new(positions.Select(v => Vector3.Transform(v, AuthoredPetClips.Fit))
                         .Select(v => new Point3D(v.X, v.Y, v.Z)));
-                    if (primitive.GetVertexAccessor("TEXCOORD_0") is { } uv)
-                        mesh.TextureCoordinates = new(uv.AsVector2Array().Select(v => new System.Windows.Point(v.X, v.Y)));
                 }
+                if ((authored || primitive.Material.Name == "blush") && primitive.GetVertexAccessor("TEXCOORD_0") is { } uv)
+                    mesh.TextureCoordinates = new(uv.AsVector2Array().Select(v => new System.Windows.Point(v.X, v.Y)));
                 mesh.Freeze();
                 var part = new ObjSubMesh { PartName = node.Name, MaterialSlot = primitive.Material.Name, Geometry = mesh };
                 parts.Add(part);
