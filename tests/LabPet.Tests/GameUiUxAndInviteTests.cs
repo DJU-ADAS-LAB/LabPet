@@ -486,6 +486,56 @@ public sealed class GameUiUxAndInviteTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FriendMessageBubble_ClickOpensSenderEditorAndKeepsDraftOnRepeat()
+    {
+        await WpfTestHost.RunAsync(async () =>
+        {
+            _hostTransport.HandleDiscoveryHello(new DiscoveryHelloPacket
+            {
+                PetId = _guestProfile.PetId, PetName = _guestProfile.PetName,
+                TcpPort = _guestTransport.BoundTcpPort, AppVersion = "0.3.13"
+            }, IPAddress.Loopback.ToString(), CancellationToken.None);
+            var factory = new ProceduralPetMeshFactory();
+            await using var vm = new PetWindowViewModel(_hostStore, _hostSocial);
+            using var audio = new TestAudioAnalyzer();
+            using var hook = new GlobalActivityHookService();
+            var pet = new PetWindow(vm, factory, new PetPortraitRenderer(factory), new PetAnimationController(),
+                audio, hook, new SoloProgressionService(), new PomodoroTimerService(), _hostSocial)
+            {
+                Left = 400, Top = 350, ShowActivated = false
+            };
+            vm.ApplyProfile(_hostProfile);
+            pet.Show();
+            try
+            {
+                Assert.True(pet.TryShowFriendMessage(new(_guestProfile.PetId, "친구", "안녕",
+                    _guestProfile.Appearance, Guid.NewGuid().ToString("N"))));
+                await WpfTestHost.FlushAsync();
+                var speech = Assert.IsType<System.Windows.Controls.Primitives.Popup>(pet.FindName("SpeechBubblePopup"));
+                var friends = Assert.IsType<System.Windows.Controls.Primitives.Popup>(pet.FindName("FriendOverlayPopup"));
+                var reply = Assert.Single(Descendants<Button>(speech.Child), b => b.DataContext is FriendMessageBubble);
+                Assert.True(reply.IsHitTestVisible);
+                Assert.False(friends.IsOpen);
+                reply.Focus();
+                reply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WpfTestHost.FlushAsync();
+                Assert.True(friends.IsOpen);
+                Assert.Equal(_guestProfile.PetId, vm.QuickMessageTarget?.PetId);
+                var input = Assert.Single(Descendants<TextBox>(friends.Child), box => box.IsVisible);
+                Assert.True(input.IsKeyboardFocused);
+                input.SetCurrentValue(TextBox.TextProperty, "답장 작성 중");
+                reply.Focus();
+                reply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WpfTestHost.FlushAsync();
+                Assert.True(input.IsVisible);
+                Assert.True(input.IsKeyboardFocused);
+                Assert.Equal("답장 작성 중", vm.QuickMessageTarget?.QuickMessageText);
+            }
+            finally { pet.Close(); }
+        });
+    }
+
+    [Fact]
     public async Task SnowballButtons_ShareOneCommandAndCooldownAcrossAllThreeViews()
     {
         await WpfTestHost.RunAsync(async () =>
@@ -650,12 +700,13 @@ public sealed class GameUiUxAndInviteTests : IAsyncLifetime
         static string AutomationName(DependencyObject element) =>
             System.Windows.Automation.AutomationProperties.GetName(element);
 
-        static IEnumerable<T> Descendants<T>(DependencyObject element) where T : DependencyObject
-        {
-            if (element is T match) yield return match;
-            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
-                foreach (var child in Descendants<T>(VisualTreeHelper.GetChild(element, i))) yield return child;
-        }
+    }
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject element) where T : DependencyObject
+    {
+        if (element is T match) yield return match;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+            foreach (var child in Descendants<T>(VisualTreeHelper.GetChild(element, i))) yield return child;
     }
 
     [Fact]

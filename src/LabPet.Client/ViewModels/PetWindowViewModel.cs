@@ -23,6 +23,9 @@ public sealed partial class QuickOverlayEntry : ObservableObject
 
     public string PetId { get; init; } = string.Empty;
     [ObservableProperty] private string _displayTitle = string.Empty;
+    [ObservableProperty] private string _quickMessageText = string.Empty;
+    internal int DraftRevision { get; private set; }
+    partial void OnQuickMessageTextChanged(string value) => DraftRevision++;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanFollowMusic), nameof(MusicTooltip), nameof(MusicButtonIcon))]
     private bool _isMusicActive;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowsFocusIndicator), nameof(ShowsSleepIndicator), nameof(ShowsOnlineDot), nameof(StatusTooltip))]
@@ -109,8 +112,9 @@ public class BubbleLine(string text)
     public string Text { get; } = text;
 }
 
-public sealed class FriendMessageBubble(string text, string senderName, ImageSource portrait) : BubbleLine(text)
+public sealed class FriendMessageBubble(string text, string senderName, ImageSource portrait, string? senderPetId) : BubbleLine(text)
 {
+    public string? SenderPetId { get; } = senderPetId;
     public string SenderName { get; } = senderName;
     public ImageSource Portrait { get; } = portrait;
 }
@@ -210,7 +214,6 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
 
     // 미니멀 오버레이 빠른 메시지 입력 상태
     [ObservableProperty] private QuickOverlayEntry? _quickMessageTarget;
-    [ObservableProperty] private string _quickMessageText = string.Empty;
 
     public bool HasPendingFriendRequest => PendingFriendRequest is not null;
     public bool HasPendingFriendRequestStatus => !string.IsNullOrWhiteSpace(PendingFriendRequestStatusText);
@@ -221,7 +224,6 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
     public bool HasAnyBubble => IsUpdateBubbleVisible || HasPendingFriendRequest || IsBubbleVisible;
     public bool HasNoQuickOverlayEntries => QuickOverlayEntries.Count == 0;
     public string QuickOverlayHeaderText => $"온라인 친구 ({QuickOverlayEntries.Count})";
-    private int _quickMessageDraftRevision;
 
     public string PendingFriendRequestText => PendingFriendRequest is null
         ? string.Empty
@@ -591,16 +593,17 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
         if (oldValue is not null)
         {
             oldValue.IsComposingMessage = false;
+            if (newValue is null)
+            {
+                oldValue.QuickMessageText = string.Empty;
+            }
         }
 
-        QuickMessageText = string.Empty;
         if (newValue is not null)
         {
             newValue.IsComposingMessage = true;
         }
     }
-
-    partial void OnQuickMessageTextChanged(string value) => _quickMessageDraftRevision++;
 
     partial void OnIsStartupAutoRunEnabledChanged(bool value)
     {
@@ -705,28 +708,45 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
 
     [RelayCommand]
     private void OpenQuickMessage(QuickOverlayEntry? entry)
+        => TryOpenQuickMessage(entry, toggle: true);
+
+    internal bool TryOpenReply(string? senderPetId)
+    {
+        var entry = QuickOverlayEntries.FirstOrDefault(item =>
+            !string.IsNullOrWhiteSpace(senderPetId) &&
+            string.Equals(item.Friend?.PetId, senderPetId, StringComparison.OrdinalIgnoreCase));
+        if (entry is null)
+        {
+            ShowBubble("지금은 이 친구에게 답장할 수 없어요.", 2400);
+            return false;
+        }
+
+        return TryOpenQuickMessage(entry, toggle: false);
+    }
+
+    private bool TryOpenQuickMessage(QuickOverlayEntry? entry, bool toggle)
     {
         if (entry?.Friend is null)
         {
-            return;
+            return false;
         }
 
         if (entry.IsInteractionBlocked || _social.IsInteractionBlocked(entry.Friend.PetId))
         {
-            QuickMessageTarget = null;
             ShowBubble(FriendOperationErrorCodes.PomodoroFocusMessage, 2400);
-            return;
+            return false;
         }
 
-        QuickMessageTarget = string.Equals(QuickMessageTarget?.PetId, entry.PetId, StringComparison.OrdinalIgnoreCase)
+        QuickMessageTarget = toggle && string.Equals(QuickMessageTarget?.PetId, entry.PetId, StringComparison.OrdinalIgnoreCase)
             ? null
             : entry;
+        return QuickMessageTarget is not null;
     }
 
     [RelayCommand]
     private async Task SendQuickMessageAsync()
     {
-        if (QuickMessageTarget?.Friend is not { } friend)
+        if (QuickMessageTarget is not { Friend: { } friend } target)
         {
             return;
         }
@@ -738,19 +758,19 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
             return;
         }
 
-        var trimmed = (QuickMessageText ?? string.Empty).Trim();
+        var trimmed = target.QuickMessageText.Trim();
         if (trimmed.Length == 0)
         {
             return;
         }
 
-        var revision = _quickMessageDraftRevision;
+        var revision = target.DraftRevision;
         var result = await _social.SendBubbleMessageDetailedAsync(friend, trimmed);
         if (result.Succeeded)
         {
-            if (revision == _quickMessageDraftRevision)
+            if (revision == target.DraftRevision)
             {
-                QuickMessageText = string.Empty;
+                target.QuickMessageText = string.Empty;
             }
         }
         else

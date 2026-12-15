@@ -269,11 +269,10 @@
 
             <!-- 최근 말풍선 최대 5개. 친구 메시지는 보낸 펫의 프로필과 함께 개별 표시한다. -->
             <ItemsControl ItemsSource="{Binding BubbleLines}"
-                          Visibility="{Binding IsBubbleVisible, Converter={StaticResource BoolToVis}}"
-                          IsHitTestVisible="False">
+                          Visibility="{Binding IsBubbleVisible, Converter={StaticResource BoolToVis}}">
                 <ItemsControl.Resources>
                     <DataTemplate DataType="{x:Type vm:BubbleLine}">
-                        <StackPanel Margin="0,0,0,3">
+                        <StackPanel Margin="0,0,0,3" IsHitTestVisible="False">
                             <Border Padding="11,6"
                                     CornerRadius="14"
                                     Background="#FAFFFFFF"
@@ -297,37 +296,47 @@
                         </StackPanel>
                     </DataTemplate>
                     <DataTemplate DataType="{x:Type vm:FriendMessageBubble}">
-                        <Grid HorizontalAlignment="Left" MaxWidth="236" Margin="0,0,0,5">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="32" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Border Width="32" Height="32" VerticalAlignment="Top"
-                                    CornerRadius="10" Background="#FFFFEEF5"
-                                    BorderBrush="#FFF4CFDF" BorderThickness="1">
-                                <Image Source="{Binding Portrait}" Margin="2"
-                                       RenderOptions.BitmapScalingMode="HighQuality" />
-                            </Border>
-                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                <Border HorizontalAlignment="Left" Background="#FCF9EDF4"
-                                        CornerRadius="4" Padding="4,0" Margin="0,0,0,2">
-                                    <TextBlock Text="{Binding SenderName}"
-                                               Foreground="#FF5D4050"
-                                               FontSize="10" FontWeight="SemiBold"
-                                               TextTrimming="CharacterEllipsis" />
+                        <Button HorizontalAlignment="Left" MaxWidth="236" Margin="0,0,0,5"
+                                Cursor="Hand" Click="FriendMessageBubble_Click"
+                                ToolTip="{Binding SenderName, StringFormat={}{0}에게 답장}"
+                                AutomationProperties.Name="{Binding SenderName, StringFormat={}{0}에게 답장}">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <ContentPresenter />
+                                </ControlTemplate>
+                            </Button.Template>
+                            <Grid Background="Transparent">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="32" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="32" Height="32" VerticalAlignment="Top"
+                                        CornerRadius="10" Background="#FFFFEEF5"
+                                        BorderBrush="#FFF4CFDF" BorderThickness="1">
+                                    <Image Source="{Binding Portrait}" Margin="2"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
                                 </Border>
-                                <Grid HorizontalAlignment="Left">
-                                    <Border Padding="8,4" CornerRadius="4,11,11,11"
-                                            Background="#FFFFFAFC" BorderBrush="#FFF1BCD3" BorderThickness="1">
-                                        <TextBlock Text="{Binding Text}" Foreground="#FF2E3440"
-                                                   FontSize="11.5" TextWrapping="Wrap" />
+                                <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                    <Border HorizontalAlignment="Left" Background="#FCF9EDF4"
+                                            CornerRadius="4" Padding="4,0" Margin="0,0,0,2">
+                                        <TextBlock Text="{Binding SenderName}"
+                                                   Foreground="#FF5D4050"
+                                                   FontSize="10" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" />
                                     </Border>
-                                    <Path Data="M 5,0 L 0,3.5 5,7"
-                                          Fill="#FFFFFAFC" Stroke="#FFF1BCD3"
-                                          Margin="-4,5,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
-                                </Grid>
-                            </StackPanel>
-                        </Grid>
+                                    <Grid HorizontalAlignment="Left">
+                                        <Border Padding="8,4" CornerRadius="4,11,11,11"
+                                                Background="#FFFFFAFC" BorderBrush="#FFF1BCD3" BorderThickness="1">
+                                            <TextBlock Text="{Binding Text}" Foreground="#FF2E3440"
+                                                       FontSize="11.5" TextWrapping="Wrap" />
+                                        </Border>
+                                        <Path Data="M 5,0 L 0,3.5 5,7"
+                                              Fill="#FFFFFAFC" Stroke="#FFF1BCD3"
+                                              Margin="-4,5,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                    </Grid>
+                                </StackPanel>
+                            </Grid>
+                        </Button>
                     </DataTemplate>
                 </ItemsControl.Resources>
             </ItemsControl>
@@ -583,12 +592,13 @@
                                                     Padding="9,4"
                                                     FontSize="11"
                                                     Margin="5,0,0,0" />
-                                            <TextBox Text="{Binding DataContext.QuickMessageText, RelativeSource={RelativeSource AncestorType=ItemsControl}, UpdateSourceTrigger=PropertyChanged}"
+                                            <TextBox Text="{Binding QuickMessageText, UpdateSourceTrigger=PropertyChanged}"
                                                      ToolTip="{Binding DisplayTitle, StringFormat={}{0}에게 메시지}"
                                                      MaxLength="100"
                                                      Height="28"
                                                      FontSize="11.5"
                                                      Padding="7,3"
+                                                     Loaded="QuickMessageInput_Loaded"
                                                      IsVisibleChanged="QuickMessageInput_IsVisibleChanged"
                                                      PreviewMouseDown="QuickMessageInput_PreviewMouseDown"
                                                      LostKeyboardFocus="QuickMessageInput_LostKeyboardFocus"

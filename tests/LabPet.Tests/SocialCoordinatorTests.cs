@@ -752,6 +752,46 @@ public sealed class SocialCoordinatorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task QuickMessage_ReplySelectsSenderByIdAndKeepsSeparateDrafts()
+    {
+        await using var vm = new PetWindowViewModel(_store, _host);
+        var friend = Assert.Single(_host.Friends);
+        var other = new FriendEntry { PetId = "other" };
+        var first = new QuickOverlayEntry { PetId = other.PetId, Friend = other, DisplayTitle = "친구" };
+        var sender = new QuickOverlayEntry { PetId = friend.PetId, Friend = friend, DisplayTitle = "친구" };
+        vm.QuickOverlayEntries.Add(first);
+        vm.QuickOverlayEntries.Add(sender);
+        vm.OpenQuickMessageCommand.Execute(first);
+        first.QuickMessageText = "작성 중";
+
+        Assert.True(vm.TryOpenReply(friend.PetId.ToUpperInvariant()));
+        Assert.Same(sender, vm.QuickMessageTarget);
+        Assert.False(first.IsComposingMessage);
+        Assert.Empty(sender.QuickMessageText);
+        sender.QuickMessageText = "답장";
+        Assert.True(vm.TryOpenReply(friend.PetId));
+        Assert.True(sender.IsComposingMessage);
+        Assert.Equal("답장", sender.QuickMessageText);
+        await vm.SendQuickMessageCommand.ExecuteAsync(null);
+        Assert.Empty(sender.QuickMessageText);
+        Assert.Equal("작성 중", first.QuickMessageText);
+        Assert.Equal(2, Assert.Single((await _store.LoadFriendsAsync()).Friends).Intimacy);
+    }
+
+    [Fact]
+    public async Task QuickMessage_ReplyRejectsMissingAndFocusingSender()
+    {
+        await using var vm = new PetWindowViewModel(_store, _host);
+        var friend = Assert.Single(_host.Friends);
+        vm.QuickOverlayEntries.Add(new QuickOverlayEntry { PetId = friend.PetId, Friend = friend, IsFocusing = true });
+        Assert.False(vm.TryOpenReply(null));
+        Assert.False(vm.TryOpenReply("offline"));
+        Assert.False(vm.TryOpenReply(friend.PetId));
+        Assert.Null(vm.QuickMessageTarget);
+        Assert.NotEmpty(vm.BubbleLines);
+    }
+
+    [Fact]
     public async Task QuickMessage_SuccessKeepsSameFriendEditorOpenForAnotherMessage()
     {
         var viewModel = new PetWindowViewModel(_store, _host);
@@ -759,15 +799,15 @@ public sealed class SocialCoordinatorTests : IAsyncLifetime
         var row = new QuickOverlayEntry { PetId = friend.PetId, DisplayTitle = friend.PetName, Friend = friend };
 
         viewModel.OpenQuickMessageCommand.Execute(row);
-        viewModel.QuickMessageText = "첫 메시지";
+        row.QuickMessageText = "첫 메시지";
         await viewModel.SendQuickMessageCommand.ExecuteAsync(null);
 
         Assert.Same(row, viewModel.QuickMessageTarget);
         Assert.True(row.IsComposingMessage);
-        Assert.Empty(viewModel.QuickMessageText);
+        Assert.Empty(row.QuickMessageText);
         Assert.Empty(viewModel.BubbleLines);
 
-        viewModel.QuickMessageText = "두 번째 메시지";
+        row.QuickMessageText = "두 번째 메시지";
         await viewModel.SendQuickMessageCommand.ExecuteAsync(null);
         Assert.Same(row, viewModel.QuickMessageTarget);
         Assert.Empty(viewModel.BubbleLines);
@@ -836,7 +876,7 @@ public sealed class SocialCoordinatorTests : IAsyncLifetime
                     var portrait = new DrawingImage();
                     for (var index = 1; index <= 6; index++)
                     {
-                        viewModel.ShowBubble(new FriendMessageBubble($"받은 메시지 {index}", "친구", portrait), durationMs: 100);
+                        viewModel.ShowBubble(new FriendMessageBubble($"받은 메시지 {index}", "친구", portrait, "friend"), durationMs: 100);
                     }
 
                     Assert.True(viewModel.IsBubbleVisible);
@@ -886,12 +926,12 @@ public sealed class SocialCoordinatorTests : IAsyncLifetime
         };
 
         viewModel.OpenQuickMessageCommand.Execute(row);
-        viewModel.QuickMessageText = "전송 시작";
+        row.QuickMessageText = "전송 시작";
         var send = viewModel.SendQuickMessageCommand.ExecuteAsync(null);
         try
         {
             await saveStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            viewModel.QuickMessageText = "전송 중 작성한 다음 메시지";
+            row.QuickMessageText = "전송 중 작성한 다음 메시지";
         }
         finally
         {
@@ -899,7 +939,7 @@ public sealed class SocialCoordinatorTests : IAsyncLifetime
         }
 
         await send;
-        Assert.Equal("전송 중 작성한 다음 메시지", viewModel.QuickMessageText);
+        Assert.Equal("전송 중 작성한 다음 메시지", row.QuickMessageText);
         Assert.True(row.IsComposingMessage);
         Assert.Same(row, viewModel.QuickMessageTarget);
     }

@@ -565,17 +565,65 @@ public partial class PetWindow : Window, IMessageBubbleTarget
         }
     }
 
-    private void QuickMessageInput_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    private TextBox? _visibleQuickMessageInput;
+
+    private void FriendMessageBubble_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is TextBox { IsVisible: true } input)
+        e.Handled = true;
+        if (_isClosingOrClosed || !IsVisible || sender is not Button { DataContext: FriendMessageBubble bubble })
         {
+            return;
+        }
+
+        _viewModel.RefreshPomodoroOverlayState();
+        _viewModel.RefreshQuickOverlayEntries();
+        if (!_viewModel.TryOpenReply(bubble.SenderPetId))
+        {
+            return;
+        }
+
+        _messageEditorToClose = null;
+        _overlayCloseTimer.Stop();
+        FriendOverlayPopup.IsOpen = true;
+        SetPetControlsVisible(true);
+        // 같은 친구의 말풍선을 다시 누르면 가시성 변경 이벤트가 발생하지 않는다.
+        if (_visibleQuickMessageInput is { IsVisible: true } input &&
+            ReferenceEquals(input.DataContext, _viewModel.QuickMessageTarget))
+        {
+            FocusQuickMessageInput(input);
+        }
+    }
+
+    private static void FocusQuickMessageInput(TextBox input)
+    {
+        input.BringIntoView();
+        QuickMessageInputBehavior.Focus(input);
+    }
+
+    // 말풍선에서 바로 열면 입력창이 처음부터 표시되어 IsVisibleChanged가 생략될 수 있다.
+    private void QuickMessageInput_Loaded(object sender, RoutedEventArgs e)
+        => UpdateQuickMessageInput(sender);
+
+    private void QuickMessageInput_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        => UpdateQuickMessageInput(sender);
+
+    private void UpdateQuickMessageInput(object sender)
+    {
+        if (sender is TextBox { IsVisible: true, IsLoaded: true } input)
+        {
+            _visibleQuickMessageInput = input;
             Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
             {
-                if (FriendOverlayPopup.IsOpen && input.IsVisible)
+                if (!_isClosingOrClosed && FriendOverlayPopup.IsOpen && input.IsVisible &&
+                    ReferenceEquals(input.DataContext, _viewModel.QuickMessageTarget))
                 {
-                    QuickMessageInputBehavior.Focus(input);
+                    FocusQuickMessageInput(input);
                 }
             });
+        }
+        else if (ReferenceEquals(sender, _visibleQuickMessageInput))
+        {
+            _visibleQuickMessageInput = null;
         }
     }
 
@@ -747,7 +795,7 @@ public partial class PetWindow : Window, IMessageBubbleTarget
 
         var portrait = _portraitRenderer.GetPortrait(message.Appearance);
         _viewModel.ShowBubble(
-            new FriendMessageBubble(message.Text, message.SenderName, portrait),
+            new FriendMessageBubble(message.Text, message.SenderName, portrait, message.SenderPetId),
             SocialNotificationBubbleDurationMs);
         return true;
     }
