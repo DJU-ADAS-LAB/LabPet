@@ -94,6 +94,14 @@ public sealed class GameInviteTransportTests
             var expectedRoute = useGcp ? PeerTransportKind.GcpRelay : PeerTransportKind.Lan;
             Assert.Contains(hostSocial.DiscoveredPeers, p => p.PetId == guest.PetId && p.TransportKind == expectedRoute);
 
+            // 임의 포트로 분리된 LAN 두 대에는 실제 브로드캐스트가 닿지 않아 탐색을 같은 주기로 전달한다.
+            var interval = TimeSpan.FromSeconds(ProtocolConstants.DiscoveryIntervalSeconds);
+            await using var discovery = useGcp ? null : new System.Threading.Timer(_ =>
+            {
+                Discover(hostLan, guestFriend, "0.3.13");
+                Discover(guestLan, hostFriend, "0.3.13");
+            }, null, interval, interval);
+
             await WpfTestHost.RunAsync(async () =>
             {
                 using (var receiveSnowballs = new SnowballInteractionService(guestTransport))
