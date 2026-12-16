@@ -369,10 +369,13 @@ public sealed class SocialCoordinatorService : IAsyncDisposable
         }
     }
 
+    /// <summary>현재 로컬 음악을 구독 중인 팔로워가 있고 집중 모드가 아닌지 여부.</summary>
+    public bool HasMusicSubscribers => !_isLocalFocusing && _transport.HasMusicSubscribers;
+
     /// <summary>호스트로서 구독 중인 친구들에게만 30Hz 경량 오디오 프레임을 전송한다.</summary>
     public ValueTask PublishHostMusicFrameAsync(float bass, float mid, float treble, bool isBeat)
     {
-        if (_isLocalFocusing)
+        if (!HasMusicSubscribers)
         {
             return ValueTask.CompletedTask;
         }

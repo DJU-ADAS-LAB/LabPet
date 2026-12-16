@@ -225,9 +225,9 @@ public sealed class BlenderAssetPipelineTests
             foreach (var clip in new[] { "idle", "walk", "run", "dance", "jump", "sit", "sleep", "happy", "eat", "wave", "talk" })
             {
                 skin.Update(rig, 0, 0, 0, 0, 0, -1, 0, clip);
-                var start = models.SelectMany(m => ((MeshGeometry3D)m.Geometry).Positions).ToArray();
+                var start = models.SelectMany(TransformedPositions).ToArray();
                 skin.Update(rig, 0.27f, 0, 0, 0, 0, -1, 0, clip);
-                var movement = models.SelectMany(m => ((MeshGeometry3D)m.Geometry).Positions)
+                var movement = models.SelectMany(TransformedPositions)
                     .Zip(start, (a, b) => (a - b).Length).ToArray();
                 Assert.All(movement, d => Assert.InRange(d, 0, 2));
                 Assert.True(movement.Max() > 0.001, clip);
@@ -642,7 +642,7 @@ public sealed class BlenderAssetPipelineTests
                 var relative = Path.Combine("Characters", PetSpeciesIds.Usagi);
                 var dir = Directory.CreateDirectory(Path.Combine(root.FullName, relative));
                 var assets = Path.Combine(AppContext.BaseDirectory, "Assets", "Models", relative);
-                foreach (var file in new[] { "model.obj", "rig.json" })
+                foreach (var file in new[] { "model.glb", "rig.json" })
                     File.Copy(Path.Combine(assets, file), Path.Combine(dir.FullName, file));
                 var factory = new BlenderAssetPetMeshFactory(new ProceduralPetMeshFactory(), root.FullName);
                 var rig = factory.BuildPetRig(new PetAppearance
@@ -650,9 +650,8 @@ public sealed class BlenderAssetPipelineTests
                     SpeciesId = PetSpeciesIds.Usagi, HeadAccessoryId = accessoryId
                 }, PetRigEffects.None);
                 Assert.True(rig.IsExternalAsset);
-                Assert.Null(rig.Skin);
+                Assert.NotNull(rig.Skin);
                 var models = GeometryModels(rig.RootModel).ToArray();
-                var meshes = models.Select(m => m.Geometry).ToArray();
                 if (accessoryId == "headset")
                 {
                     Assert.NotNull(rig.AccessoryEmissiveBrush);
@@ -666,6 +665,9 @@ public sealed class BlenderAssetPipelineTests
                 }
                 var animator = new PetAnimationController();
                 animator.AttachRig(rig, "#FF9EB5");
+                // GLB 다중 본 메시는 첫 프레임에서 1회 동적 버퍼를 생성하고 이후 프레임에서는 동일 Geometry를 재사용한다.
+                animator.UpdateFrame(1d / 60, 0.0, 0.0);
+                var meshes = GeometryModels(rig.RootModel).Select(m => m.Geometry).ToArray();
                 var moved = false;
                 for (var i = 0; i < 180; i++)
                 {
@@ -692,7 +694,7 @@ public sealed class BlenderAssetPipelineTests
     }
 
     [Fact]
-    public void CorruptGlb_UsesShippedObjBeforeProceduralFallback()
+    public void CorruptGlb_UsesObjFallbackWhenPresent_AndProceduralFallbackWhenAbsent()
     {
         RunOnSta(() =>
         {
@@ -702,13 +704,23 @@ public sealed class BlenderAssetPipelineTests
                 var relative = Path.Combine("Characters", PetSpeciesIds.Usagi);
                 var dir = Directory.CreateDirectory(Path.Combine(root.FullName, relative));
                 var assets = Path.Combine(AppContext.BaseDirectory, "Assets", "Models", relative);
-                File.Copy(Path.Combine(assets, "model.obj"), Path.Combine(dir.FullName, "model.obj"));
                 File.Copy(Path.Combine(assets, "rig.json"), Path.Combine(dir.FullName, "rig.json"));
                 File.WriteAllBytes(Path.Combine(dir.FullName, "model.glb"), "glTF"u8.ToArray());
-                var factory = new BlenderAssetPetMeshFactory(new ProceduralPetMeshFactory(), root.FullName);
-                var rig = factory.BuildPetRig(new PetAppearance { SpeciesId = PetSpeciesIds.Usagi });
-                Assert.True(rig.IsExternalAsset);
-                Assert.Null(rig.Skin);
+
+                // 1) 레거시 model.obj가 없을 때는 절차적 폴백으로 안전하게 전환되어야 한다.
+                var factoryNoObj = new BlenderAssetPetMeshFactory(new ProceduralPetMeshFactory(), root.FullName);
+                var proceduralRig = factoryNoObj.BuildPetRig(new PetAppearance { SpeciesId = PetSpeciesIds.Usagi });
+                Assert.False(proceduralRig.IsExternalAsset);
+                Assert.Null(proceduralRig.Skin);
+
+                // 2) 사용자 정의 model.obj가 존재할 때는 OBJ 폴백이 우선 동작해야 한다.
+                File.WriteAllText(
+                    Path.Combine(dir.FullName, "model.obj"),
+                    "o Body\nv 0 0 0\nv 0.4 0 0\nv 0 0.4 0\nf 1 2 3\n");
+                var factoryWithObj = new BlenderAssetPetMeshFactory(new ProceduralPetMeshFactory(), root.FullName);
+                var objRig = factoryWithObj.BuildPetRig(new PetAppearance { SpeciesId = PetSpeciesIds.Usagi });
+                Assert.True(objRig.IsExternalAsset);
+                Assert.Null(objRig.Skin);
             }
             finally { root.Delete(true); }
         });
@@ -971,6 +983,19 @@ public sealed class BlenderAssetPipelineTests
         Assert.Equal("default", loaded.ExpressionId);
         Assert.Equal("none", loaded.HeadAccessoryId);
         Assert.Equal("none", loaded.AuraEffectId);
+    }
+
+    private static IEnumerable<Point3D> TransformedPositions(GeometryModel3D model)
+    {
+        var positions = ((MeshGeometry3D)model.Geometry).Positions;
+        var transform = model.Transform;
+        if (transform is null || transform.Value.IsIdentity)
+        {
+            return positions;
+        }
+
+        var matrix = transform.Value;
+        return positions.Select(p => matrix.Transform(p));
     }
 
     private static IEnumerable<GeometryModel3D> GeometryModels(Model3D model)

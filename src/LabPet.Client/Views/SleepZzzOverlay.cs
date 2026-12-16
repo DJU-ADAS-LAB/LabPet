@@ -10,11 +10,14 @@ public class SleepZzzOverlay : Grid
 {
     internal const double CompactWidth = 20;
     internal const double CompactHeight = 16;
+    internal const int AnimationDesiredFrameRate = 12;
     private static readonly TimeSpan Cycle = TimeSpan.FromSeconds(2.4);
     private static readonly Brush LetterBrush = CreateLetterBrush();
     private readonly Storyboard _storyboard = new();
+    private bool _isPaused;
 
     public bool IsAnimating { get; private set; }
+    internal int? DesiredFrameRate => Timeline.GetDesiredFrameRate(_storyboard);
 
     public SleepZzzOverlay() : this(compact: false)
     {
@@ -31,6 +34,9 @@ public class SleepZzzOverlay : Grid
         ReadOnlySpan<double> bottomOffsets = compact ? [1, 1.5, 2] : [2, 8, 14];
         for (var i = 0; i < sizes.Length; i++)
             AddLetter(i, compact, sizes[i], leftOffsets[i], bottomOffsets[i]);
+
+        // 수면 글자 애니메이션이 WPF 렌더 스레드를 60fps로 강제 구동하지 않도록 12fps로 제한한다.
+        Timeline.SetDesiredFrameRate(_storyboard, AnimationDesiredFrameRate);
 
         IsVisibleChanged += (_, _) => SyncAnimationState();
         Loaded += (_, _) => SyncAnimationState();
@@ -92,9 +98,16 @@ public class SleepZzzOverlay : Grid
         _storyboard.Children.Add(animation);
     }
 
+    internal void SetPaused(bool paused)
+    {
+        if (_isPaused == paused) return;
+        _isPaused = paused;
+        SyncAnimationState();
+    }
+
     private void SyncAnimationState()
     {
-        if (!IsLoaded || !IsVisible)
+        if (_isPaused || !IsLoaded || !IsVisible)
         {
             StopAnimation();
             return;

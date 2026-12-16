@@ -8,8 +8,21 @@ namespace LabPet.Client.Rendering;
 /// <summary>로컬에서 한 번 생성한 발광 텍스처와 사각형 메시를 공유한다.</summary>
 internal static class PetAuraGlow
 {
+    internal const int MaxCachedTextures = 32;
     private static readonly Dictionary<Color, BitmapSource> Textures = new();
+    private static readonly Queue<Color> CacheOrder = new();
     internal static readonly MeshGeometry3D Quad = CreateQuad();
+
+    internal static int CachedTextureCount
+    {
+        get
+        {
+            lock (Textures)
+            {
+                return Textures.Count;
+            }
+        }
+    }
 
     private static MeshGeometry3D CreateQuad()
     {
@@ -60,7 +73,14 @@ internal static class PetAuraGlow
                 texture = BitmapSource.Create(size, size, 96, 96,
                     PixelFormats.Pbgra32, null, pixels, size * 4);
                 texture.Freeze();
-                Textures.Add(color, texture);
+                while (Textures.Count >= MaxCachedTextures && CacheOrder.Count > 0)
+                {
+                    var oldest = CacheOrder.Dequeue();
+                    Textures.Remove(oldest);
+                }
+
+                Textures[color] = texture;
+                CacheOrder.Enqueue(color);
             }
         }
         // 투명도만 입자별로 변경하므로 브러시는 공유하거나 Freeze하지 않는다.

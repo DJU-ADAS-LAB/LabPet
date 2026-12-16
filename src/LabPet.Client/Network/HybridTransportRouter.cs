@@ -65,6 +65,7 @@ public sealed class HybridTransportRouter : ISocialTransport
 
     public string TransportName => "Hybrid(LAN+GCP)";
     public bool IsRunning => _lan.IsRunning || _gcp.IsRunning;
+    public bool HasMusicSubscribers => _lan.HasMusicSubscribers || _gcp.HasMusicSubscribers;
     public bool IsRemoteConnected => _gcp.IsRemoteConnected;
 
     public string ConnectionSummary => (_lan.IsRunning, _gcp.IsRemoteConnected) switch
@@ -425,7 +426,29 @@ public sealed class HybridTransportRouter : ISocialTransport
         return TransportSendResult.Fail();
     }
 
-    public async ValueTask PublishMusicFrameAsync(MusicFrameData frame, CancellationToken cancellationToken = default)
+    public ValueTask PublishMusicFrameAsync(MusicFrameData frame, CancellationToken cancellationToken = default)
+    {
+        var lanSub = _lan.HasMusicSubscribers;
+        var gcpSub = _gcp.HasMusicSubscribers;
+        if (!lanSub && !gcpSub)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        if (lanSub && !gcpSub)
+        {
+            return _lan.PublishMusicFrameAsync(frame, cancellationToken);
+        }
+
+        if (!lanSub)
+        {
+            return _gcp.PublishMusicFrameAsync(frame, cancellationToken);
+        }
+
+        return PublishBothMusicFramesAsync(frame, cancellationToken);
+    }
+
+    private async ValueTask PublishBothMusicFramesAsync(MusicFrameData frame, CancellationToken cancellationToken)
     {
         await _lan.PublishMusicFrameAsync(frame, cancellationToken).ConfigureAwait(false);
         await _gcp.PublishMusicFrameAsync(frame, cancellationToken).ConfigureAwait(false);

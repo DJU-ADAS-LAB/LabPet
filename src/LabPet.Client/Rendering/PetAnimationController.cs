@@ -509,9 +509,12 @@ public sealed class PetAnimationController
         if (rig.TypingKeyboardScale is not null)
         {
             var kbScale = _isSleeping || _isGrabbed || stance < 0.01 ? 0.0 : stance;
-            rig.TypingKeyboardScale.ScaleX = kbScale;
-            rig.TypingKeyboardScale.ScaleY = kbScale;
-            rig.TypingKeyboardScale.ScaleZ = kbScale;
+            if (Math.Abs(rig.TypingKeyboardScale.ScaleX - kbScale) > 1e-5)
+            {
+                rig.TypingKeyboardScale.ScaleX = kbScale;
+                rig.TypingKeyboardScale.ScaleY = kbScale;
+                rig.TypingKeyboardScale.ScaleZ = kbScale;
+            }
         }
 
         var bass = _smoothBass;
@@ -947,7 +950,11 @@ public sealed class PetAnimationController
         var r = (byte)(_emissiveAccentColor.R * emissiveStrength);
         var g = (byte)(_emissiveAccentColor.G * emissiveStrength);
         var b = (byte)(_emissiveAccentColor.B * emissiveStrength);
-        rig.BodyEmissiveBrush.Color = Color.FromRgb(r, g, b);
+        var nextEmissive = Color.FromRgb(r, g, b);
+        if (rig.BodyEmissiveBrush.Color != nextEmissive)
+        {
+            rig.BodyEmissiveBrush.Color = nextEmissive;
+        }
     }
 
     private static float MotionProgress(double remaining, double duration) => (float)(1.0 - remaining / duration);
@@ -1076,7 +1083,7 @@ public sealed class PetAnimationController
                 _blinkProgress = 0.0;
                 _nextBlinkInSeconds = 2.4 + _rng.NextDouble() * 3.0;
             }
-            else
+            else if (Math.Abs(rig.EyeBlinkScale.ScaleY - 1.0) > 1e-6)
             {
                 rig.EyeBlinkScale.ScaleY = 1.0;
             }

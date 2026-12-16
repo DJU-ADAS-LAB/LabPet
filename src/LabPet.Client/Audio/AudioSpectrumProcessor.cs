@@ -9,6 +9,8 @@ namespace LabPet.Client.Audio;
 public sealed class AudioSpectrumProcessor
 {
     public const int FftLength = 1024;
+    /// <summary>무음 블록으로 간주해 FFT를 생략하는 최대 절대 진폭 임계값.</summary>
+    public const float SilencePeakThreshold = 1e-5f;
     private const int FftOrder = 10; // 2^10 = 1024
     private const int EnergyHistoryLength = 43; // 약 0.9초 @48kHz/1024
     private const float BeatThresholdMultiplier = 1.42f;
@@ -32,6 +34,7 @@ public sealed class AudioSpectrumProcessor
 
     /// <summary>
     /// 모노 32-bit float PCM 1,024샘플 블록을 분석해 정규화된 대역(0..1)과 비트 감지 여부를 반환한다.
+    /// 무음 블록은 FFT를 생략하고 이동 평균 히스토리만 0으로 갱신한다.
     /// </summary>
     public (float Bass, float Mid, float Treble, bool IsBeat) AnalyzeBlock(
         ReadOnlySpan<float> monoSamples,
@@ -39,6 +42,22 @@ public sealed class AudioSpectrumProcessor
         double timestampSeconds)
     {
         var count = Math.Min(monoSamples.Length, FftLength);
+        var peakAbs = 0f;
+        for (var i = 0; i < count; i++)
+        {
+            var abs = MathF.Abs(monoSamples[i]);
+            if (abs > peakAbs)
+            {
+                peakAbs = abs;
+            }
+        }
+
+        if (peakAbs < SilencePeakThreshold)
+        {
+            RecordSilence();
+            return (0f, 0f, 0f, false);
+        }
+
         for (var i = 0; i < FftLength; i++)
         {
             var sample = i < count ? monoSamples[i] : 0f;
@@ -105,6 +124,17 @@ public sealed class AudioSpectrumProcessor
         }
 
         return (bass, mid, treble, isBeat);
+    }
+
+    /// <summary>무음 블록 수신 시 FFT 없이 저음 이동 평균 히스토리만 0으로 전진시킨다.</summary>
+    public void RecordSilence()
+    {
+        _bassHistory[_historyCursor] = 0f;
+        _historyCursor = (_historyCursor + 1) % EnergyHistoryLength;
+        if (_historyCount < EnergyHistoryLength)
+        {
+            _historyCount++;
+        }
     }
 
     public void Reset()

@@ -193,9 +193,6 @@
                     MouseMove="VisitorViewport_MouseMove"
                     MouseLeftButtonUp="VisitorViewport_MouseLeftButtonUp"
                     LostMouseCapture="VisitorViewport_LostMouseCapture">
-            <Viewport3D.CacheMode>
-                <BitmapCache RenderAtScale="1.5" />
-            </Viewport3D.CacheMode>
             <Viewport3D.ContextMenu>
                 <ContextMenu Opened="VisitorContextMenu_Opened">
                     <MenuItem x:Name="PetFriendMenuItem" Header="👋  인사하기 보내기" ToolTipService.ShowOnDisabled="True" Click="PetFriendMenu_Click" />
@@ -224,7 +221,7 @@
                  HorizontalAlignment="Center" VerticalAlignment="Top" IsHitTestVisible="False"
                  Visibility="Collapsed">
             <Grid Width="214" Height="90">
-                <views:SleepZzzOverlay Style="{StaticResource PetSleepBadgeStyle}" />
+                <views:SleepZzzOverlay x:Name="VisitorSleepZzzOverlay" Style="{StaticResource PetSleepBadgeStyle}" />
             </Grid>
         </Viewbox>
 

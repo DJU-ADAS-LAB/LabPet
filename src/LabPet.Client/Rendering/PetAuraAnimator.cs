@@ -113,9 +113,15 @@ internal static class PetAuraAnimator
                 }
             }
             if (particle.TintBrush is { } tint)
-                tint.Color = Color.FromArgb((byte)(155 * alpha), color.R, color.G, color.B);
+            {
+                var nextTint = Color.FromArgb((byte)(155 * alpha), color.R, color.G, color.B);
+                if (tint.Color != nextTint) tint.Color = nextTint;
+            }
             if (particle.EmissiveBrush is { } glow)
-                glow.Color = Color.FromArgb((byte)((45 + response * 80) * alpha), color.R, color.G, color.B);
+            {
+                var nextGlow = Color.FromArgb((byte)((45 + response * 80) * alpha), color.R, color.G, color.B);
+                if (glow.Color != nextGlow) glow.Color = nextGlow;
+            }
         }
     }
 }

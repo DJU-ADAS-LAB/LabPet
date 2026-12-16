@@ -13,6 +13,7 @@ using LabPet.Client.Diagnostics;
 using LabPet.Client.Interop;
 using LabPet.Client.Rendering;
 using LabPet.Client.Social;
+using LabPet.Client.Solo;
 using LabPet.Client.ViewModels;
 using LabPet.Shared.Models;
 using LabPet.Shared.Transport;
@@ -22,10 +23,8 @@ namespace LabPet.Client.Views;
 /// <summary>
 /// 내 바탕화면 펫 옆에 친구의 3D 펫을 함께 띄워주는 경량 방문 창.
 /// </summary>
-public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballTarget
+public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballTarget, IPetRenderParticipant
 {
-    private static readonly TimeSpan ActiveInterval = TimeSpan.FromMilliseconds(16);
-    private static readonly TimeSpan IdleInterval = TimeSpan.FromMilliseconds(45);
     internal const int DefaultChatMessageDurationMs = 8000;
     private const double DragThresholdPixels = 5.0;
     private const double LayoutDiffEpsilon = 0.01;
@@ -78,11 +77,10 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
     private readonly DataTemplate _chatCardTemplate;
     private readonly Action<VisitorPetWindow>? _beforeChatComposerOpen;
 
-    private readonly DispatcherTimer _frameTimer;
+    private readonly PetRenderScheduler _renderScheduler;
+    private readonly bool _ownsRenderScheduler;
     private readonly DispatcherTimer _dismissHideTimer;
     private readonly DispatcherTimer _composerCloseTimer;
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private double _lastFrameSeconds;
     private CancellationTokenSource? _statusBubbleCts;
     private bool _hasStatusBubble;
     private bool _isClosingOrClosed;
@@ -152,7 +150,8 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
         VisitorPopupOrder? popupOrder = null,
         Action<VisitorPetWindow>? beforeChatComposerOpen = null,
         SnowballInteractionService? snowballs = null,
-        TimeProvider? bubbleClock = null)
+        TimeProvider? bubbleClock = null,
+        PetRenderScheduler? renderScheduler = null)
     {
         InitializeComponent();
 
@@ -188,12 +187,17 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
         VisitorNameplate.SizeChanged += OnVisitorNameplateSizeChanged;
         _social.StateChanged += OnSocialStateChanged;
 
-        _frameTimer = new DispatcherTimer(DispatcherPriority.Render)
+        if (renderScheduler is not null)
         {
-            Interval = IdleInterval
-        };
-        _frameTimer.Tick += OnFrameTick;
-        _frameTimer.Start();
+            _renderScheduler = renderScheduler;
+            _ownsRenderScheduler = false;
+        }
+        else
+        {
+            _renderScheduler = new PetRenderScheduler(Dispatcher, new SystemActivityStateMonitor(hookSystemEvents: false));
+            _ownsRenderScheduler = true;
+        }
+        _renderScheduler.Register(this);
 
         _dismissHideTimer = new DispatcherTimer
         {
@@ -288,8 +292,11 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
     {
         _isClosingOrClosed = true;
         CancelPendingPopupOperations();
-        _frameTimer.Stop();
-        _frameTimer.Tick -= OnFrameTick;
+        _renderScheduler.Unregister(this);
+        if (_ownsRenderScheduler)
+        {
+            _renderScheduler.Dispose();
+        }
         _dismissHideTimer.Stop();
         _dismissHideTimer.Tick -= OnDismissHideTick;
         _composerCloseTimer.Stop();
@@ -530,6 +537,7 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
         if (animate)
         {
             _animator.TriggerPetReaction();
+            _renderScheduler.RequestActiveBoost();
         }
         return true;
     }
@@ -555,6 +563,7 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
         _lastReceivedOrder = _popupOrder.NextReceivedOrder();
         _popupOrder.UpdateBubble(VisitorBubblePopup, _lastReceivedOrder);
         _animator.TriggerPetReaction();
+        _renderScheduler.RequestActiveBoost();
         return true;
     }
 
@@ -1345,25 +1354,16 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
         });
     }
 
-    private void OnFrameTick(object? sender, EventArgs e)
+    PetRenderTier IPetRenderParticipant.PrepareRenderTick(double nowSeconds, bool isRenderPaused)
     {
-        if (!IsVisible)
+        if (isRenderPaused || !IsVisible)
         {
-            return;
+            return PetRenderTier.Paused;
         }
-        var now = _clock.Elapsed.TotalSeconds;
-        var dt = now - _lastFrameSeconds;
-        _lastFrameSeconds = now;
 
         // 로컬 음악 또는 노래 따라하기 프레임에 맞춰 내 펫과 함께 춤춤
         var localAudio = _audioAnalyzer.GetCurrentSnapshot();
         var isFollowing = _social.TryGetFollowedMusicFrame(localAudio.IsMusicActive, out var followed);
-        var interval = localAudio.IsMusicActive || isFollowing || VisitorViewport.IsMouseOver || _animator.HasInteractiveMotion
-            ? ActiveInterval : IdleInterval;
-        if (_frameTimer.Interval != interval)
-        {
-            _frameTimer.Interval = interval;
-        }
         if (isFollowing)
         {
             _animator.UpdateAudioSnapshot(followed.Bass, followed.Mid, followed.Treble, followed.IsBeat);
@@ -1373,10 +1373,28 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
             _animator.UpdateAudioSnapshot(localAudio.Bass, localAudio.Mid, localAudio.Treble, localAudio.IsBeat);
         }
 
-        ComputeNormalizedLookDirection(out var lookX, out var lookY);
-        if (!_snowballSceneOwnsPose)
-            _animator.UpdateFrame(dt, lookX, lookY, VisitorBubblePopup.IsOpen);
+        var isActive = localAudio.IsMusicActive || isFollowing || VisitorViewport.IsMouseOver || _animator.HasInteractiveMotion;
+        if (isActive)
+        {
+            return PetRenderTier.Active;
+        }
+
+        return _animator.IsSleeping ? PetRenderTier.Sleeping : PetRenderTier.Idle;
     }
+
+    void IPetRenderParticipant.RenderFrame(double dtSeconds)
+    {
+        if (!IsVisible || _snowballSceneOwnsPose)
+        {
+            return;
+        }
+
+        ComputeNormalizedLookDirection(out var lookX, out var lookY);
+        _animator.UpdateFrame(dtSeconds, lookX, lookY, VisitorBubblePopup.IsOpen);
+    }
+
+    void IPetRenderParticipant.OnRenderPauseChanged(bool isPaused)
+        => VisitorSleepZzzOverlay.SetPaused(isPaused);
 
     internal bool TryUseSnowballPose()
     {
@@ -1397,7 +1415,11 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
 
     internal void TriggerSnowballHit()
     {
-        if (IsAvailableForMessages) _animator.TriggerSnowballHit();
+        if (IsAvailableForMessages)
+        {
+            _animator.TriggerSnowballHit();
+            _renderScheduler.RequestActiveBoost();
+        }
     }
 
     bool ISnowballTarget.TryGetSnowballTargetPhysical(out Point target) => TryGetSnowballTargetPhysical(out target);
@@ -1457,6 +1479,7 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
         _pressScreenPoint = PointToScreen(e.GetPosition(this));
         _lastScreenPoint = _pressScreenPoint;
         _animator.SetGrabbed(true);
+        _renderScheduler.RequestActiveBoost();
         UpdateSleepBadgeVisibility();
         e.Handled = true;
     }

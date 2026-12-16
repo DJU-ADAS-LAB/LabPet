@@ -120,6 +120,7 @@ public sealed class GcpSignalRTransport : ISocialTransport
 
     public string TransportName => "GCP-SignalR";
     public bool IsRunning { get; private set; }
+    public bool HasMusicSubscribers => IsRunning && _hub?.State == HubConnectionState.Connected && !_musicSubscribers.IsEmpty;
     public bool IsRemoteConnected => _hub?.State == HubConnectionState.Connected;
     public string ConnectionSummary => IsRemoteConnected ? "GCP 연결됨" : (_options.IsConfigured ? "GCP 대기 중" : "GCP 미설정");
 

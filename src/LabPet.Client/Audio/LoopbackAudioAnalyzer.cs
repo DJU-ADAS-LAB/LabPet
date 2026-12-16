@@ -31,6 +31,7 @@ public sealed class LoopbackAudioAnalyzer : IAudioAnalyzer, IMMNotificationClien
     private readonly float[] _sampleRing = new float[AudioSpectrumProcessor.FftLength];
 
     private int _sampleRingPos;
+    private float _blockPeakAbs;
     private MMDeviceEnumerator? _deviceEnumerator;
     private MMDevice? _activeDevice;
     private WasapiLoopbackCapture? _capture;
@@ -149,6 +150,7 @@ public sealed class LoopbackAudioAnalyzer : IAudioAnalyzer, IMMNotificationClien
         StopCaptureLocked();
         _processor.Reset();
         _sampleRingPos = 0;
+        _blockPeakAbs = 0f;
 
         try
         {
@@ -315,12 +317,32 @@ public sealed class LoopbackAudioAnalyzer : IAudioAnalyzer, IMMNotificationClien
     private void PushMonoSample(float sample, int sampleRate, double nowSeconds)
     {
         _sampleRing[_sampleRingPos++] = sample;
+        var abs = MathF.Abs(sample);
+        if (abs > _blockPeakAbs)
+        {
+            _blockPeakAbs = abs;
+        }
+
         if (_sampleRingPos < AudioSpectrumProcessor.FftLength)
         {
             return;
         }
 
         _sampleRingPos = 0;
+        var peakAbs = _blockPeakAbs;
+        _blockPeakAbs = 0f;
+
+        if (peakAbs < AudioSpectrumProcessor.SilencePeakThreshold)
+        {
+            // 무음 구간에서는 1,024-point FFT 연산을 생략하고 이동 평균 히스토리만 전진시킨다.
+            _processor.RecordSilence();
+            _rawBass = 0f;
+            _rawMid = 0f;
+            _rawTreble = 0f;
+            Interlocked.Exchange(ref _lastDataReceivedTicks, _clock.ElapsedTicks);
+            return;
+        }
+
         var (bass, mid, treble, isBeat) = _processor.AnalyzeBlock(_sampleRing, sampleRate, nowSeconds);
 
         _rawBass = bass;

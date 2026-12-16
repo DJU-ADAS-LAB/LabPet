@@ -9,7 +9,12 @@ internal sealed class PetSkinInstance(CharacterSkin asset)
 {
     private const float Radians = MathF.PI / 180;
     private const float AuthoredTransitionSeconds = 0.24f;
+    private const float MatrixDirtyEpsilon = 2e-6f;
+    private static readonly Matrix4x4 InverseAuthoredFit = ComputeInverseAuthoredFit();
+
     private readonly Matrix4x4[] _palette = new Matrix4x4[asset.Bones.Length];
+    private readonly Matrix4x4[] _lastAppliedPalette = new Matrix4x4[asset.Bones.Length];
+    private bool _hasAppliedPalette;
     private readonly Quaternion[] _rotations = Enumerable.Repeat(Quaternion.Identity, asset.Bones.Length).ToArray();
     private readonly Vector3[] _boneOffsets = new Vector3[asset.Bones.Length];
     private readonly Vector3[] _targetBoneOffsets = new Vector3[asset.Bones.Length];
@@ -85,7 +90,7 @@ internal sealed class PetSkinInstance(CharacterSkin asset)
     internal bool IsAuthoredTransitioning => _transitionElapsed < AuthoredTransitionSeconds;
 
     internal void Bind(ObjSubMesh part, GeometryModel3D model) =>
-        _surfaces.Add(new(model, part.Geometry, asset.Surfaces[part]));
+        _surfaces.Add(new(model, part.Geometry, asset.Surfaces[part], useInverseFit: asset.Clips is not null));
 
     internal void Update(PetRigHandle rig, float dt, float stride, float typing, float leftStrike, float rightStrike,
         float waveTime, float step, string clip = "idle", float? progress = null,
@@ -95,8 +100,7 @@ internal sealed class PetSkinInstance(CharacterSkin asset)
         {
             UpdateAuthoredPose(authored, clip, dt, progress);
             authored.Apply(_authoredPose, rig, typing, leftStrike, rightStrike, _world, _palette, HeadSocket, throwPose);
-            Array.Fill(_changed, true);
-            foreach (var surface in _surfaces) surface.Apply(_palette, _changed);
+            MarkDirtyBonesAndApplySurfaces();
             return;
         }
         var body = rig.BodyTransform?.Value ?? Matrix3D.Identity;
@@ -259,10 +263,59 @@ internal sealed class PetSkinInstance(CharacterSkin asset)
                 * Matrix4x4.CreateTranslation(pivot + offset);
             var matrix = bone.InverseBind * posed;
             if (bone.Parent >= 0) matrix *= _palette[bone.Parent];
-            _changed[i] = _palette[i] != matrix;
             _palette[i] = matrix;
         }
-        foreach (var surface in _surfaces) surface.Apply(_palette, _changed);
+        MarkDirtyBonesAndApplySurfaces();
+    }
+
+    private void MarkDirtyBonesAndApplySurfaces()
+    {
+        var anyChanged = false;
+        for (var i = 0; i < _palette.Length; i++)
+        {
+            var dirty = !_hasAppliedPalette || !MatricesClose(in _lastAppliedPalette[i], in _palette[i]);
+            _changed[i] = dirty;
+            if (dirty)
+            {
+                anyChanged = true;
+            }
+        }
+
+        if (!anyChanged)
+        {
+            return;
+        }
+
+        foreach (var surface in _surfaces)
+        {
+            surface.Apply(_palette, _changed);
+        }
+
+        for (var i = 0; i < _palette.Length; i++)
+        {
+            if (_changed[i])
+            {
+                _lastAppliedPalette[i] = _palette[i];
+            }
+        }
+
+        _hasAppliedPalette = true;
+    }
+
+    private static bool MatricesClose(in Matrix4x4 a, in Matrix4x4 b)
+        => MathF.Abs(a.M11 - b.M11) <= MatrixDirtyEpsilon && MathF.Abs(a.M12 - b.M12) <= MatrixDirtyEpsilon
+        && MathF.Abs(a.M13 - b.M13) <= MatrixDirtyEpsilon && MathF.Abs(a.M14 - b.M14) <= MatrixDirtyEpsilon
+        && MathF.Abs(a.M21 - b.M21) <= MatrixDirtyEpsilon && MathF.Abs(a.M22 - b.M22) <= MatrixDirtyEpsilon
+        && MathF.Abs(a.M23 - b.M23) <= MatrixDirtyEpsilon && MathF.Abs(a.M24 - b.M24) <= MatrixDirtyEpsilon
+        && MathF.Abs(a.M31 - b.M31) <= MatrixDirtyEpsilon && MathF.Abs(a.M32 - b.M32) <= MatrixDirtyEpsilon
+        && MathF.Abs(a.M33 - b.M33) <= MatrixDirtyEpsilon && MathF.Abs(a.M34 - b.M34) <= MatrixDirtyEpsilon
+        && MathF.Abs(a.M41 - b.M41) <= MatrixDirtyEpsilon && MathF.Abs(a.M42 - b.M42) <= MatrixDirtyEpsilon
+        && MathF.Abs(a.M43 - b.M43) <= MatrixDirtyEpsilon && MathF.Abs(a.M44 - b.M44) <= MatrixDirtyEpsilon;
+
+    private static Matrix4x4 ComputeInverseAuthoredFit()
+    {
+        Matrix4x4.Invert(AuthoredPetClips.Fit, out var inverse);
+        return inverse;
     }
 
     private void UpdateAuthoredPose(AuthoredPetClips authored, string clip, float dt, float? progress)
@@ -340,13 +393,15 @@ internal sealed class PetSkinInstance(CharacterSkin asset)
         return _lag[i];
     }
 
-    private sealed class SurfaceInstance(GeometryModel3D model, MeshGeometry3D rest, SkinSurface data)
+    private sealed class SurfaceInstance(GeometryModel3D model, MeshGeometry3D rest, SkinSurface data, bool useInverseFit)
     {
         private MeshGeometry3D? _mesh;
         private Point3DCollection? _positions;
         private Vector3DCollection? _normals;
+        private MatrixTransform3D? _rigidTransform;
 
-        private readonly int[] _usedBones = UsedBones(data);
+        private readonly int _rigidBone = data.RigidBoneIndex;
+        private readonly int[] _usedBones = data.RigidBoneIndex >= 0 ? [data.RigidBoneIndex] : UsedBones(data);
 
         private static int[] UsedBones(SkinSurface data)
         {
@@ -359,6 +414,20 @@ internal sealed class PetSkinInstance(CharacterSkin asset)
 
         internal void Apply(Matrix4x4[] palette, bool[] changed)
         {
+            if (_rigidBone >= 0)
+            {
+                if (!changed[_rigidBone]) return;
+                // 단일 뼈 강체 파츠는 동결 메시(rest)를 유지하고 GPU MatrixTransform3D만 갱신해 정점 버퍼 재업로드를 제거한다.
+                var m = useInverseFit ? InverseAuthoredFit * palette[_rigidBone] : palette[_rigidBone];
+                _rigidTransform ??= AttachRigidTransform(model);
+                _rigidTransform.Matrix = new Matrix3D(
+                    m.M11, m.M12, m.M13, m.M14,
+                    m.M21, m.M22, m.M23, m.M24,
+                    m.M31, m.M32, m.M33, m.M34,
+                    m.M41, m.M42, m.M43, m.M44);
+                return;
+            }
+
             bool dirty = false;
             foreach (var index in _usedBones) dirty |= changed[index];
             if (!dirty) return;
@@ -371,24 +440,44 @@ internal sealed class PetSkinInstance(CharacterSkin asset)
             }
             _mesh.Positions = null;
             _mesh.Normals = null;
-            for (int i = 0; i < data.Positions.Length; i++)
+            var positions = data.Positions;
+            var normals = data.Normals;
+            var joints = data.Joints;
+            var weights = data.Weights;
+            for (int i = 0; i < positions.Length; i++)
             {
-                var p = Vector3.Zero;
-                var n = Vector3.Zero;
-                for (int j = 0; j < 4; j++)
+                var w = weights[i];
+                var jt = joints[i];
+                Vector3 p;
+                Vector3 n;
+                if (w.X >= 0.9999f)
                 {
-                    var weight = data.Weights[i][j];
-                    if (weight == 0) continue;
-                    ref var m = ref palette[(int)data.Joints[i][j]];
-                    p += Vector3.Transform(data.Positions[i], m) * weight;
-                    n += Vector3.TransformNormal(data.Normals[i], m) * weight;
+                    ref var m0 = ref palette[(int)jt.X];
+                    p = Vector3.Transform(positions[i], m0);
+                    n = Vector3.Normalize(Vector3.TransformNormal(normals[i], m0));
                 }
-                n = Vector3.Normalize(n);
+                else
+                {
+                    p = Vector3.Zero;
+                    n = Vector3.Zero;
+                    if (w.X > 0) { ref var m = ref palette[(int)jt.X]; p += Vector3.Transform(positions[i], m) * w.X; n += Vector3.TransformNormal(normals[i], m) * w.X; }
+                    if (w.Y > 0) { ref var m = ref palette[(int)jt.Y]; p += Vector3.Transform(positions[i], m) * w.Y; n += Vector3.TransformNormal(normals[i], m) * w.Y; }
+                    if (w.Z > 0) { ref var m = ref palette[(int)jt.Z]; p += Vector3.Transform(positions[i], m) * w.Z; n += Vector3.TransformNormal(normals[i], m) * w.Z; }
+                    if (w.W > 0) { ref var m = ref palette[(int)jt.W]; p += Vector3.Transform(positions[i], m) * w.W; n += Vector3.TransformNormal(normals[i], m) * w.W; }
+                    n = Vector3.Normalize(n);
+                }
                 _positions![i] = new(p.X, p.Y, p.Z);
                 _normals![i] = new(n.X, n.Y, n.Z);
             }
             _mesh.Positions = _positions;
             _mesh.Normals = _normals;
+        }
+
+        private static MatrixTransform3D AttachRigidTransform(GeometryModel3D target)
+        {
+            var transform = new MatrixTransform3D();
+            target.Transform = transform;
+            return transform;
         }
     }
 }

@@ -11,7 +11,7 @@ namespace LabPet.Client.Rendering;
 
 internal sealed record SkinBone(string Name, int Parent, Matrix4x4 Bind, Matrix4x4 InverseBind, Vector3 End, float Limit,
     ICurveSampler<Quaternion>? Wave);
-internal sealed record SkinSurface(Vector3[] Positions, Vector3[] Normals, Vector4[] Joints, Vector4[] Weights);
+internal sealed record SkinSurface(Vector3[] Positions, Vector3[] Normals, Vector4[] Joints, Vector4[] Weights, int RigidBoneIndex = -1);
 internal sealed record CharacterSkin(PetModelMetadata Metadata, ObjMeshAsset Mesh, SkinBone[] Bones,
     Dictionary<ObjSubMesh, SkinSurface> Surfaces, AuthoredPetClips? Clips = null);
 
@@ -98,6 +98,7 @@ internal sealed class GlbCharacterLoader
                 if (normals.Length != positions.Length || ids.Length != positions.Length || weights.Length != ids.Length)
                     throw new InvalidDataException("정점 데이터 개수 오류");
                 bool rigidHead = true;
+                int singleBone = -2;
                 for (int i = 0; i < weights.Length; i++)
                 {
                     var w = weights[i];
@@ -107,7 +108,16 @@ internal sealed class GlbCharacterLoader
                     {
                         if (ids[i][j] < 0 || ids[i][j] >= bones.Length || w[j] < 0)
                             throw new InvalidDataException("관절 인덱스 또는 가중치 오류");
-                        if (w[j] > 0 && bones[(int)ids[i][j]].Name != "Head") rigidHead = false;
+                        if (w[j] > 0)
+                        {
+                            var boneIdx = (int)ids[i][j];
+                            if (bones[boneIdx].Name != "Head") rigidHead = false;
+                            if (w[j] > 0.0001f)
+                            {
+                                if (singleBone == -2) singleBone = boneIdx;
+                                else if (singleBone != boneIdx) singleBone = -1;
+                            }
+                        }
                     }
                 }
                 var mesh = new MeshGeometry3D
@@ -126,7 +136,11 @@ internal sealed class GlbCharacterLoader
                 mesh.Freeze();
                 var part = new ObjSubMesh { PartName = node.Name, MaterialSlot = primitive.Material.Name, Geometry = mesh };
                 parts.Add(part);
-                if (authored || !rigidHead) surfaces.Add(part, new(positions, normals, ids, weights));
+                if (authored || !rigidHead)
+                {
+                    var rigidBone = singleBone >= 0 ? singleBone : -1;
+                    surfaces.Add(part, new(positions, normals, ids, weights, rigidBone));
+                }
             }
         }
         if (!authored && !parts.Any(p => p.PartName == "Head") || surfaces.Count == 0)

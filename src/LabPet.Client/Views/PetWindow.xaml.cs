@@ -20,10 +20,8 @@ using LabPet.Shared.Transport;
 
 namespace LabPet.Client.Views;
 
-public partial class PetWindow : Window, IMessageBubbleTarget
+public partial class PetWindow : Window, IMessageBubbleTarget, IPetRenderParticipant
 {
-    private static readonly TimeSpan ActiveFrameInterval = TimeSpan.FromMilliseconds(16);
-    private static readonly TimeSpan IdleFrameInterval = TimeSpan.FromMilliseconds(40);
     public static readonly TimeSpan SleepIdleThreshold = TimeSpan.FromMinutes(5);
     private const double DragThresholdPixels = 5.0;
     private const double FriendOverlayGap = 4.0;
@@ -46,12 +44,12 @@ public partial class PetWindow : Window, IMessageBubbleTarget
     private readonly SocialCoordinatorService _social;
     private readonly ISystemActivityStateProvider _activityState;
 
-    private readonly DispatcherTimer _frameTimer;
+    private PetRenderScheduler _renderScheduler;
+    private bool _ownsRenderScheduler;
     private readonly DispatcherTimer _activityFlushTimer;
     private readonly DispatcherTimer _uptimeTimer;
     private readonly DispatcherTimer _overlayCloseTimer;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private double _lastFrameSeconds;
     private double _lastMusicPublishSeconds;
     private double _lastIdleCheckSeconds = -1.0;
     private bool _lastReportedMusicActive;
@@ -213,12 +211,9 @@ public partial class PetWindow : Window, IMessageBubbleTarget
         _audioAnalyzer.Start();
         _activityHook.Start();
 
-        _frameTimer = new DispatcherTimer(DispatcherPriority.Render)
-        {
-            Interval = TimeSpan.FromMilliseconds(16)
-        };
-        _frameTimer.Tick += OnFrameTick;
-        _frameTimer.Start();
+        _renderScheduler = new PetRenderScheduler(Dispatcher, _activityState);
+        _ownsRenderScheduler = true;
+        _renderScheduler.Register(this);
 
         _activityFlushTimer = new DispatcherTimer
         {
@@ -239,7 +234,11 @@ public partial class PetWindow : Window, IMessageBubbleTarget
         Closed += (_, _) =>
         {
             _isClosingOrClosed = true;
-            _frameTimer.Stop();
+            _renderScheduler.Unregister(this);
+            if (_ownsRenderScheduler)
+            {
+                _renderScheduler.Dispose();
+            }
             _activityFlushTimer.Stop();
             _uptimeTimer.Stop();
             _overlayCloseTimer.Stop();
@@ -272,6 +271,26 @@ public partial class PetWindow : Window, IMessageBubbleTarget
             _social.SocialNotification -= OnSocialNotification;
             _social.PetReactionTriggered -= OnSocialPetReactionTriggered;
         };
+    }
+
+    internal void AttachRenderScheduler(PetRenderScheduler scheduler)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        Dispatcher.VerifyAccess();
+        if (_isClosingOrClosed || ReferenceEquals(_renderScheduler, scheduler))
+        {
+            return;
+        }
+
+        _renderScheduler.Unregister(this);
+        if (_ownsRenderScheduler)
+        {
+            _renderScheduler.Dispose();
+        }
+
+        _renderScheduler = scheduler;
+        _ownsRenderScheduler = false;
+        _renderScheduler.Register(this);
     }
 
     public void InitializeWithProfile(PetProfile profile)
@@ -691,8 +710,9 @@ public partial class PetWindow : Window, IMessageBubbleTarget
 
     private void OnGlobalKeyTyped()
     {
-        // 백그라운드 훅 스레드에서 스레드 안전하게 앞발 두드리기 요청만 증가
+        // 백그라운드 훅 스레드에서 스레드 안전하게 앞발 두드리기 요청만 증가하고 60fps 즉시 승격
         _animator.TriggerTypingPawTap();
+        _renderScheduler.RequestActiveBoost();
     }
 
     private async void OnActivityFlushTick(object? sender, EventArgs e)
@@ -873,25 +893,26 @@ public partial class PetWindow : Window, IMessageBubbleTarget
         if (!TryGetSnowballTargetPhysical(out _)) return false;
         _animator.TriggerSnowballHit();
         // 유휴 갱신 중에도 짧은 피격 반응을 부드럽게 재생한다.
-        if (_frameTimer.Interval != ActiveFrameInterval)
-            _frameTimer.Interval = ActiveFrameInterval;
+        _renderScheduler.RequestActiveBoost();
         return true;
     }
 
     private void OnSocialPetReactionTriggered(object? sender, EventArgs e)
     {
-        Dispatcher.BeginInvoke(() => _animator.TriggerPetReaction());
+        Dispatcher.BeginInvoke(() =>
+        {
+            _animator.TriggerPetReaction();
+            _renderScheduler.RequestActiveBoost();
+        });
     }
 
-    private void OnFrameTick(object? sender, EventArgs e)
+    PetRenderTier IPetRenderParticipant.PrepareRenderTick(double nowSeconds, bool isRenderPaused)
     {
-        var now = _clock.Elapsed.TotalSeconds;
-
         // 5분 이상 키보드/마우스 입력이 없으면 수면(zzz) 상태로 전환, 입력 재개 시 깜짝 기상
         var idleCheckInterval = _isLocalSleeping ? 0.1 : 0.5;
-        if (_lastIdleCheckSeconds < 0 || now - _lastIdleCheckSeconds >= idleCheckInterval)
+        if (_lastIdleCheckSeconds < 0 || nowSeconds - _lastIdleCheckSeconds >= idleCheckInterval)
         {
-            _lastIdleCheckSeconds = now;
+            _lastIdleCheckSeconds = nowSeconds;
             if (Win32WindowHelper.TryGetSystemIdleDuration(out var idleDuration))
             {
                 var shouldSleep = idleDuration >= SleepIdleThreshold;
@@ -912,11 +933,16 @@ public partial class PetWindow : Window, IMessageBubbleTarget
             _ = _social.UpdateLocalPresenceAsync(_viewModel.CurrentProfile, localAudio.IsMusicActive, _isLocalSleeping, _pomodoro.IsFocusActive);
         }
 
-        // 호스트로서 구독 중인 친구들에게 30Hz(약 33ms 간격) 경량 오디오 프레임 송출
-        if (now - _lastMusicPublishSeconds >= 0.033)
+        // 호스트로서 구독 중인 친구가 있을 때만 30Hz(약 33ms 간격) 경량 오디오 프레임 송출
+        if (_social.HasMusicSubscribers && nowSeconds - _lastMusicPublishSeconds >= 0.033)
         {
-            _lastMusicPublishSeconds = now;
+            _lastMusicPublishSeconds = nowSeconds;
             _ = _social.PublishHostMusicFrameAsync(localAudio.Bass, localAudio.Mid, localAudio.Treble, localAudio.IsBeat);
+        }
+
+        if (isRenderPaused || !IsVisible)
+        {
+            return PetRenderTier.Paused;
         }
 
         // 팔로워 모드 수신 프레임 우선 확인 (내 음악 우선 옵션 포함)
@@ -930,30 +956,38 @@ public partial class PetWindow : Window, IMessageBubbleTarget
             _animator.UpdateAudioSnapshot(localAudio.Bass, localAudio.Mid, localAudio.Treble, localAudio.IsBeat);
         }
 
-        var isActive = IsVisible && (localAudio.IsMusicActive || isFollowing || PetViewport.IsMouseOver || _animator.HasInteractiveMotion);
-        var desiredInterval = isActive ? ActiveFrameInterval : IdleFrameInterval;
-        if (_frameTimer.Interval != desiredInterval)
+        var isActive = localAudio.IsMusicActive || isFollowing || PetViewport.IsMouseOver || _animator.HasInteractiveMotion;
+        if (isActive)
         {
-            _frameTimer.Interval = desiredInterval;
+            return PetRenderTier.Active;
         }
 
-        var dt = now - _lastFrameSeconds;
-        if (!IsVisible)
+        return _isLocalSleeping ? PetRenderTier.Sleeping : PetRenderTier.Idle;
+    }
+
+    void IPetRenderParticipant.RenderFrame(double dtSeconds)
+    {
+        if (!IsVisible || _snowballSceneOwnsPose)
         {
             return;
         }
 
-        _lastFrameSeconds = now;
-        if (_snowballSceneOwnsPose) return;
         ComputeNormalizedLookDirection(out var lookX, out var lookY);
-        _animator.UpdateFrame(dt, lookX, lookY, _viewModel.IsBubbleVisible);
+        _animator.UpdateFrame(dtSeconds, lookX, lookY, _viewModel.IsBubbleVisible);
     }
+
+    void IPetRenderParticipant.OnRenderPauseChanged(bool isPaused)
+        => PetSleepZzzOverlay.SetPaused(isPaused);
 
     private void ApplyLocalSleepState(bool isSleeping)
     {
         _isLocalSleeping = isSleeping;
         _viewModel.IsSleeping = isSleeping;
         _animator.SetSleeping(isSleeping);
+        if (!isSleeping)
+        {
+            _renderScheduler.RequestActiveBoost();
+        }
         LocalSleepStateChanged?.Invoke(this, isSleeping);
         _ = _social.UpdateLocalPresenceAsync(_viewModel.CurrentProfile, _lastReportedMusicActive, isSleeping, _pomodoro.IsFocusActive);
     }
@@ -992,6 +1026,7 @@ public partial class PetWindow : Window, IMessageBubbleTarget
         _lastScreenPoint = _pressScreenPoint;
 
         _animator.SetGrabbed(true);
+        _renderScheduler.RequestActiveBoost();
         e.Handled = true;
     }
 

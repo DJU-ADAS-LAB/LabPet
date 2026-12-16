@@ -30,6 +30,7 @@ internal sealed class DesktopSnowVisualHost : FrameworkElement
     private static readonly Brush DriftShadowBrush = CreateFrozenBrush(115, 108, 152, 206);
     private static readonly Brush DriftFillBrush = CreateFrozenDriftGradient();
     private static readonly Pen DriftHighlightPen = CreateFrozenPen(235, 255, 255, 255, 1.35);
+    private static readonly TranslateTransform DriftShadowTransform = CreateFrozenTranslateTransform(0, 1.5);
 
     private DesktopSnowSimulation? _simulation;
 
@@ -179,13 +180,20 @@ internal sealed class DesktopSnowVisualHost : FrameworkElement
         fillGeometry.Freeze();
         highlightGeometry.Freeze();
 
-        // 은은한 하단 그림자(1.6 DIP 아래 오프셋)
-        dc.PushTransform(new TranslateTransform(0, 1.5));
+        // 은은한 하단 그림자(1.5 DIP 아래 오프셋, 동결된 정적 변환 재사용)
+        dc.PushTransform(DriftShadowTransform);
         dc.DrawGeometry(DriftShadowBrush, null, fillGeometry);
         dc.Pop();
 
         dc.DrawGeometry(DriftFillBrush, null, fillGeometry);
         dc.DrawGeometry(null, DriftHighlightPen, highlightGeometry);
+    }
+
+    private static TranslateTransform CreateFrozenTranslateTransform(double offsetX, double offsetY)
+    {
+        var transform = new TranslateTransform(offsetX, offsetY);
+        transform.Freeze();
+        return transform;
     }
 
     private static SolidColorBrush CreateFrozenBrush(byte a, byte r, byte g, byte b)

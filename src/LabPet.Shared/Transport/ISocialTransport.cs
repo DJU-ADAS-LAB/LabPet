@@ -92,6 +92,9 @@ public interface ISocialTransport : IAsyncDisposable
     async Task<TransportSendResult> SendGameEventDetailedAsync(FriendEntry friend, GameEventPayload payload, CancellationToken cancellationToken = default)
         => new(await SendGameEventAsync(friend, payload, cancellationToken).ConfigureAwait(false));
 
+    /// <summary>현재 로컬 음악을 구독 중인 팔로워가 1명 이상 있는지 여부.</summary>
+    bool HasMusicSubscribers => true;
+
     /// <summary>구독 중인 팔로워들에게만 30Hz 경량 오디오 프레임을 전송한다.</summary>
     ValueTask PublishMusicFrameAsync(MusicFrameData frame, CancellationToken cancellationToken = default);
 

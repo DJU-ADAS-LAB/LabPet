@@ -91,6 +91,7 @@ public sealed partial class LanP2pTransport : ISocialTransport
 
     public string TransportName => "LAN-P2P";
     public bool IsRunning { get; private set; }
+    public bool HasMusicSubscribers => IsRunning && !_musicSubscribers.IsEmpty;
 
     public event EventHandler<IReadOnlyList<PeerSnapshot>>? PeersChanged;
     public event EventHandler<FriendRequestReceivedEventArgs>? FriendRequestReceived;

@@ -357,9 +357,6 @@
                     MouseMove="PetViewport_MouseMove"
                     MouseLeftButtonUp="PetViewport_MouseLeftButtonUp"
                     LostMouseCapture="PetViewport_LostMouseCapture">
-            <Viewport3D.CacheMode>
-                <BitmapCache RenderAtScale="1.5" />
-            </Viewport3D.CacheMode>
 
             <Viewport3D.Camera>
                 <PerspectiveCamera Position="0,0.30,6.65"
@@ -378,7 +375,7 @@
                  Opacity="{Binding PetOpacity}"
                  Visibility="{Binding IsSleeping, Converter={StaticResource BoolToVis}}">
             <Grid Width="214" Height="90">
-                <views:SleepZzzOverlay Style="{StaticResource PetSleepBadgeStyle}" />
+                <views:SleepZzzOverlay x:Name="PetSleepZzzOverlay" Style="{StaticResource PetSleepBadgeStyle}" />
             </Grid>
         </Viewbox>
 

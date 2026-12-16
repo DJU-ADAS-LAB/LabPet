@@ -32,6 +32,7 @@ public partial class App : Application
     private JsonAppDataStore? _profileStore;
     private SnowballDesktopScene? _snowballScene;
     private DesktopSnowCoordinator? _desktopSnow;
+    private PetRenderScheduler? _renderScheduler;
     private SnowballInteractionService? _snowballs;
     private readonly Dictionary<string, VisitorPetWindow> _visitorWindows = new(StringComparer.OrdinalIgnoreCase);
     private readonly VisitorPopupOrder _visitorPopupOrder = new();
@@ -177,6 +178,8 @@ public partial class App : Application
         gamesVm.ProfileChanged += (_, updated) => Dispatcher.BeginInvoke(() => petVm.ApplyProfile(updated));
 
         _petWindow = _serviceProvider.GetRequiredService<PetWindow>();
+        _renderScheduler = new PetRenderScheduler(Dispatcher, _serviceProvider.GetRequiredService<ISystemActivityStateProvider>());
+        _petWindow.AttachRenderScheduler(_renderScheduler);
         MainWindow = _petWindow;
         _messageRouter = new FriendMessageRouter(
             petId => _visitorWindows.TryGetValue(petId, out var visitor) ? visitor : null,
@@ -325,7 +328,8 @@ public partial class App : Application
             _serviceProvider.GetRequiredService<SocialCoordinatorService>(),
             _visitorPopupOrder,
             target => CloseOtherVisitorChatComposers(_visitorWindows.Values, target),
-            _snowballs);
+            _snowballs,
+            renderScheduler: _renderScheduler);
 
         visitor.ApplyDisplaySettings(petVm.PetScale, petVm.PetOpacity);
         visitor.PlaceBeside(_petWindow);
@@ -406,6 +410,8 @@ public partial class App : Application
         _snowballScene = null;
         _desktopSnow?.Dispose();
         _desktopSnow = null;
+        _renderScheduler?.Dispose();
+        _renderScheduler = null;
         _inviteCard?.Dispose();
         _inviteCard = null;
         _serviceProvider?.GetService<IHubNavigationService>()?.CloseIfOpen();
