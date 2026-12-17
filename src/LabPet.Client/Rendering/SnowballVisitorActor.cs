@@ -1,9 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Shapes;
 using LabPet.Client.Interop;
 using LabPet.Client.Views;
+using LabPet.Shared.Protocol;
 
 namespace LabPet.Client.Rendering;
 
@@ -14,13 +13,15 @@ internal sealed class SnowballVisitorActor : ISnowballActor
     private readonly SnowballActorTimeline _timeline;
     private readonly Func<Guid, VisitorPetWindow?>? _findVisitor;
     private readonly Func<Point, Rect?, SnowballFlightPlacement?>? _placeFlight;
-    private Ellipse? _held;
+    private FrameworkElement? _held;
+    private ThrowProjectileKind _heldKind = ThrowProjectileKind.Snowball;
     private Canvas? _heldCanvas;
     private bool _disposed;
     private bool _resumeThrow;
 
     public SnowballOverlayWindow Overlay { get; }
     public SnowballActorPhase Phase => _timeline.Phase;
+    public ThrowProjectileKind CurrentProjectileKind => _timeline.CurrentProjectileKind;
     internal Guid? CurrentTargetPetId => _timeline.CurrentTargetPetId;
     public Rect OccupiedBounds => Win32WindowHelper.TryGetWindowPhysicalBounds(_visitor, out var bounds)
         ? bounds : Rect.Empty;
@@ -31,8 +32,9 @@ internal sealed class SnowballVisitorActor : ISnowballActor
         Guid eventId,
         Guid? targetPetId = null,
         Func<Guid, VisitorPetWindow?>? findVisitor = null,
-        Func<Point, Rect?, SnowballFlightPlacement?>? placeFlight = null)
-        : this(overlay, visitor, new SnowballActorTimeline(eventId, isVisitor: true, firstTargetPetId: targetPetId), findVisitor, placeFlight)
+        Func<Point, Rect?, SnowballFlightPlacement?>? placeFlight = null,
+        ThrowProjectileKind firstProjectileKind = ThrowProjectileKind.Snowball)
+        : this(overlay, visitor, new SnowballActorTimeline(eventId, isVisitor: true, firstTargetPetId: targetPetId, firstProjectileKind), findVisitor, placeFlight)
     {
     }
 
@@ -53,8 +55,10 @@ internal sealed class SnowballVisitorActor : ISnowballActor
             throw new InvalidOperationException("방문 펫의 투척 자세를 시작할 수 없습니다.");
     }
 
-    public bool TryEnqueue(Guid eventId) => !_disposed && _timeline.TryEnqueue(eventId);
-    internal bool TryEnqueue(Guid eventId, Guid? targetPetId) => !_disposed && _timeline.TryEnqueue(eventId, targetPetId);
+    public bool TryEnqueue(Guid eventId) => TryEnqueue(eventId, targetPetId: null, ThrowProjectileKind.Snowball);
+    public bool TryEnqueue(Guid eventId, ThrowProjectileKind projectileKind) => TryEnqueue(eventId, targetPetId: null, projectileKind);
+    internal bool TryEnqueue(Guid eventId, Guid? targetPetId, ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
+        => !_disposed && _timeline.TryEnqueue(eventId, targetPetId, projectileKind);
     internal void ClearWitnessPending() => _timeline.ClearWitnessPending();
     public void NotifyImpact(Guid eventId) => _timeline.NotifyImpact(eventId);
 
@@ -93,9 +97,13 @@ internal sealed class SnowballVisitorActor : ISnowballActor
                 && _visitor.TryGetSnowballHandPhysical(out var hand)
                 && TryResolveHeldPlacement(hand, out var canvas, out var local))
             {
-                if (_held is null)
+                var kind = _timeline.CurrentProjectileKind;
+                if (_held is null || _heldKind != kind)
                 {
-                    _held = new Ellipse { Width = 14, Height = 14, Fill = Brushes.White, IsHitTestVisible = false };
+                    if (_held is not null) _heldCanvas?.Children.Remove(_held);
+                    _heldCanvas = null;
+                    _heldKind = kind;
+                    _held = ProjectileVisualFactory.CreateProjectileVisual(kind, baseDiameterDip: 14, forFlight: false);
                 }
 
                 if (!ReferenceEquals(_heldCanvas, canvas))

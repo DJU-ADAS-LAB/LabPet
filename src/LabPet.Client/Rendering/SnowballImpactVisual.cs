@@ -3,13 +3,24 @@ using System.Windows.Media;
 
 namespace LabPet.Client.Rendering;
 
+/// <summary>투사체 명중 효과 공통 인터페이스. 자체 타이머 없이 공용 루프가 진행시킨다.</summary>
+internal interface IProjectileImpactVisual
+{
+    bool IsComplete { get; }
+    double HalfExtentDip { get; }
+    FrameworkElement Element { get; }
+    void Advance(double deltaSeconds);
+}
+
 /// <summary>공용 UI 갱신 루프가 진행시키는 DIP 좌표의 명중 효과. 자체 창·타이머·이벤트 구독 없음.</summary>
-internal sealed class SnowballImpactVisual : FrameworkElement
+internal sealed class SnowballImpactVisual : FrameworkElement, IProjectileImpactVisual
 {
     internal const double LifetimeSeconds = 0.55;
     private static readonly Pen CrystalPen = CreatePen();
     private double _elapsed;
-    internal bool IsComplete => _elapsed >= LifetimeSeconds;
+    public bool IsComplete => _elapsed >= LifetimeSeconds;
+    public double HalfExtentDip => 50;
+    public FrameworkElement Element => this;
 
     internal SnowballImpactVisual()
     {
@@ -18,7 +29,7 @@ internal sealed class SnowballImpactVisual : FrameworkElement
         Focusable = false;
     }
 
-    internal void Advance(double deltaSeconds)
+    public void Advance(double deltaSeconds)
     {
         Dispatcher.VerifyAccess();
         if (!double.IsFinite(deltaSeconds) || deltaSeconds <= 0 || IsComplete) return;

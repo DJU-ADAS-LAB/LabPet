@@ -1,11 +1,13 @@
 using LabPet.Client.Diagnostics;
+using LabPet.Shared.Protocol;
 
 namespace LabPet.Client.Rendering;
 
 internal sealed partial class SnowballSceneController
 {
     private sealed record PendingThrow(Guid SenderId, Guid EventId,
-        Func<Guid, ISnowballActor> CreateActor, long ReceivedAt, Guid? TargetPetId = null)
+        Func<Guid, ISnowballActor> CreateActor, long ReceivedAt, Guid? TargetPetId = null,
+        ThrowProjectileKind ProjectileKind = ThrowProjectileKind.Snowball)
     {
         internal bool Cancelled;
         internal bool Admitted;
@@ -22,16 +24,18 @@ internal sealed partial class SnowballSceneController
     // factory는 슬롯 확보 후 새 actor를 생성한다. true는 등록 또는 대기 수락이며 명중 보장이 아니다.
     // 네트워크 중복 제거와 1초 제한은 수신 서비스가 담당한다.
     internal bool TryReceive(Guid senderId, Guid eventId,
-        Func<Guid, ISnowballActor> createActor)
-        => TryReceiveInternal(senderId, targetPetId: null, eventId, createActor);
+        Func<Guid, ISnowballActor> createActor,
+        ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
+        => TryReceiveInternal(senderId, targetPetId: null, eventId, createActor, projectileKind);
 
     internal bool TryReceiveWitness(Guid senderId, Guid targetPetId, Guid eventId,
-        Func<Guid, ISnowballActor> createActor)
+        Func<Guid, ISnowballActor> createActor,
+        ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
         => targetPetId != Guid.Empty && senderId != targetPetId
-            && TryReceiveInternal(senderId, targetPetId, eventId, createActor);
+            && TryReceiveInternal(senderId, targetPetId, eventId, createActor, projectileKind);
 
     private bool TryReceiveInternal(Guid senderId, Guid? targetPetId, Guid eventId,
-        Func<Guid, ISnowballActor> createActor)
+        Func<Guid, ISnowballActor> createActor, ThrowProjectileKind projectileKind)
     {
         _overlay.Dispatcher.VerifyAccess();
         ArgumentNullException.ThrowIfNull(createActor);
@@ -42,12 +46,12 @@ internal sealed partial class SnowballSceneController
         {
             if (_pending.Count != 0) return false;
             return targetPetId.HasValue
-                ? actor is SnowballVisitorActor visitorActor && visitorActor.TryEnqueue(eventId, targetPetId)
-                : actor.TryEnqueue(eventId);
+                ? actor is SnowballVisitorActor visitorActor && visitorActor.TryEnqueue(eventId, targetPetId, projectileKind)
+                : actor.TryEnqueue(eventId, projectileKind);
         }
         if (_pending.Any(p => p.SenderId == senderId)
             || _pending.Count >= MaximumPendingSenders) return false;
-        var pending = new PendingThrow(senderId, eventId, createActor, _pendingClock.GetTimestamp(), targetPetId);
+        var pending = new PendingThrow(senderId, eventId, createActor, _pendingClock.GetTimestamp(), targetPetId, projectileKind);
         _pending.AddLast(pending);
         DrainPending();
         var accepted = !_disposed && !pending.Cancelled && (pending.Admitted || _pending.Contains(pending));

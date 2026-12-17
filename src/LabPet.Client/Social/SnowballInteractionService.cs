@@ -5,6 +5,7 @@ using LabPet.Client.Diagnostics;
 using LabPet.Client.Network;
 using LabPet.Client.Rendering;
 using LabPet.Shared.Models;
+using LabPet.Shared.Protocol;
 using LabPet.Shared.Transport;
 
 namespace LabPet.Client.Social;
@@ -23,7 +24,8 @@ public sealed class SnowballInteractionService : IDisposable
     private readonly ISocialTransport _transport;
     private readonly SocialCoordinatorService? _social;
     private readonly Dispatcher _dispatcher;
-    private readonly Dictionary<string, SnowballAction> _actions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SnowballAction> _snowballActions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SnowballAction> _eggActions = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<Guid, ReceivedWindow> _received = [];
     private readonly Dictionary<Guid, ReceivedWindow> _witnessReceived = [];
     private readonly object _receivedLock = new();
@@ -69,16 +71,23 @@ public sealed class SnowballInteractionService : IDisposable
     }
 
     public SnowballAction ForFriend(FriendEntry friend)
+        => ForFriend(friend, ThrowProjectileKind.Snowball);
+
+    public SnowballAction ForFriend(FriendEntry friend, ThrowProjectileKind projectileKind)
     {
         _dispatcher.VerifyAccess();
-        if (!_actions.TryGetValue(friend.PetId, out var action))
-            _actions.Add(friend.PetId, action = new SnowballAction(this, friend));
+        var map = projectileKind == ThrowProjectileKind.Egg ? _eggActions : _snowballActions;
+        if (!map.TryGetValue(friend.PetId, out var action))
+            map.Add(friend.PetId, action = new SnowballAction(this, friend, projectileKind));
         action.UpdateFriend(friend);
         return action;
     }
 
-    internal SnowballPeerStatus GetStatus(string petId) => _disposed
-        ? SnowballPeerStatus.Offline : _transport.GetSnowballPeerStatus(petId);
+    internal SnowballPeerStatus GetStatus(string petId, ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball) => _disposed
+        ? SnowballPeerStatus.Offline
+        : projectileKind == ThrowProjectileKind.Snowball
+            ? _transport.GetSnowballPeerStatus(petId)
+            : _transport.GetProjectilePeerStatus(petId, projectileKind);
 
     internal bool IsBlockedByPomodoroFocus(string petId)
     {
@@ -96,10 +105,16 @@ public sealed class SnowballInteractionService : IDisposable
             string.Equals(p.PetId, petId, StringComparison.OrdinalIgnoreCase) && p.IsFocusing);
     }
 
-    internal async Task<bool> SendAsync(FriendEntry friend)
-        => (await SendDetailedAsync(friend)).Succeeded;
+    internal async Task<bool> SendAsync(FriendEntry friend, ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
+        => (await SendDetailedAsync(friend, projectileKind)).Succeeded;
 
-    internal async Task<TransportSendResult> SendDetailedAsync(FriendEntry friend, Guid? requestId = null)
+    internal Task<TransportSendResult> SendDetailedAsync(FriendEntry friend, Guid? requestId = null)
+        => SendDetailedAsync(friend, ThrowProjectileKind.Snowball, requestId);
+
+    internal async Task<TransportSendResult> SendDetailedAsync(
+        FriendEntry friend,
+        ThrowProjectileKind projectileKind,
+        Guid? requestId = null)
     {
         _dispatcher.VerifyAccess();
         if (_disposed || string.IsNullOrWhiteSpace(friend.PairSecretBase64))
@@ -110,26 +125,31 @@ public sealed class SnowballInteractionService : IDisposable
             return TransportSendResult.Fail(FriendOperationErrorCodes.PomodoroFocusBlocked);
         }
         if (GetCooldownRemaining(friend.PetId) > TimeSpan.Zero
-            || GetStatus(friend.PetId) != SnowballPeerStatus.Available
+            || GetStatus(friend.PetId, projectileKind) != SnowballPeerStatus.Available
             || !Guid.TryParse(friend.PetId, out var targetId) || targetId == Guid.Empty)
             return TransportSendResult.Fail();
         var id = requestId ?? Guid.NewGuid();
         if (id == Guid.Empty) return TransportSendResult.Fail();
         if (!Outgoing.TryReserve(id))
         {
-            InteractionRejected?.Invoke(this, "눈덩이 투척이 너무 많이 대기 중입니다. 잠시 후 다시 시도해 주세요.");
+            var queueMessage = projectileKind == ThrowProjectileKind.Egg
+                ? "달걀 투척이 너무 많이 대기 중입니다. 잠시 후 다시 시도해 주세요."
+                : "눈덩이 투척이 너무 많이 대기 중입니다. 잠시 후 다시 시도해 주세요.";
+            InteractionRejected?.Invoke(this, queueMessage);
             return TransportSendResult.Fail();
         }
         var sentAt = Timestamp;
         _lastSend[friend.PetId] = sentAt;
-        // 전송 접수부터 대상별 1초를 계산하고 응답과 독립적으로 만료를 알린다.
+        // 눈덩이와 달걀이 대상별 1초 쿨다운을 공유하므로 두 액션을 동시에 갱신한다.
         _ = RefreshAfterCooldownAsync(friend.PetId, sentAt);
-        if (_actions.TryGetValue(friend.PetId, out var action)) action.Refresh();
+        RefreshFriendActions(friend.PetId);
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(_stopping);
         attempt.CancelAfter(SendAttemptTimeout);
         try
         {
-            var result = await _transport.SendSnowballDetailedAsync(friend, id, attempt.Token);
+            var result = projectileKind == ThrowProjectileKind.Snowball
+                ? await _transport.SendSnowballDetailedAsync(friend, id, attempt.Token)
+                : await _transport.SendProjectileDetailedAsync(friend, id, projectileKind, attempt.Token);
             if (result.IsPomodoroFocusBlocked)
             {
                 InteractionRejected?.Invoke(this, FriendOperationErrorCodes.PomodoroFocusMessage);
@@ -137,8 +157,8 @@ public sealed class SnowballInteractionService : IDisposable
 
             if (!_disposed && result.Succeeded)
             {
-                Outgoing.Complete(id, targetId, sentAt);
-                _ = NotifyWitnessAfterSendAsync(friend, id);
+                Outgoing.Complete(id, targetId, sentAt, projectileKind);
+                _ = NotifyWitnessAfterSendAsync(friend, id, projectileKind);
             }
             return result;
         }
@@ -162,6 +182,12 @@ public sealed class SnowballInteractionService : IDisposable
         }
     }
 
+    private void RefreshFriendActions(string petId)
+    {
+        if (_snowballActions.TryGetValue(petId, out var snowball)) snowball.Refresh();
+        if (_eggActions.TryGetValue(petId, out var egg)) egg.Refresh();
+    }
+
     private async Task RefreshAfterCooldownAsync(string petId, long sentAt)
     {
         try
@@ -172,7 +198,7 @@ public sealed class SnowballInteractionService : IDisposable
                 var remaining = GetCooldownRemaining(petId);
                 if (remaining <= TimeSpan.Zero)
                 {
-                    if (_actions.TryGetValue(petId, out var action)) action.Refresh();
+                    RefreshFriendActions(petId);
                     return;
                 }
                 // 타이머 해상도로 일찍 깨어나도 남은 시간을 재확인한다.
@@ -208,7 +234,8 @@ public sealed class SnowballInteractionService : IDisposable
         {
             Interlocked.Exchange(ref _refreshQueued, 0);
             if (_disposed) return;
-            foreach (var action in _actions.Values) action.Refresh();
+            foreach (var action in _snowballActions.Values) action.Refresh();
+            foreach (var action in _eggActions.Values) action.Refresh();
         });
     }
 
@@ -318,11 +345,14 @@ public sealed class SnowballInteractionService : IDisposable
         }
     }
 
-    private async Task NotifyWitnessAfterSendAsync(FriendEntry targetFriend, Guid eventId)
+    private async Task NotifyWitnessAfterSendAsync(FriendEntry targetFriend, Guid eventId, ThrowProjectileKind projectileKind)
     {
         try
         {
-            await _transport.NotifySnowballWitnessAsync(targetFriend, eventId, _stopping).ConfigureAwait(false);
+            if (projectileKind == ThrowProjectileKind.Snowball)
+                await _transport.NotifySnowballWitnessAsync(targetFriend, eventId, _stopping).ConfigureAwait(false);
+            else
+                await _transport.NotifySnowballWitnessAsync(targetFriend, eventId, projectileKind, _stopping).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { }
         catch (Exception ex)
@@ -447,6 +477,7 @@ public sealed class SnowballInteractionService : IDisposable
 public sealed class SnowballAction : ObservableObject
 {
     private readonly SnowballInteractionService _service;
+    private readonly ThrowProjectileKind _projectileKind;
     private FriendEntry _friend;
     // 네트워크 대기 상태를 저장하지 않고 대상별 공유 쿨다운만 확인한다.
     private bool _waiting => _service.GetCooldownRemaining(_friend.PetId) > TimeSpan.Zero;
@@ -454,28 +485,38 @@ public sealed class SnowballAction : ObservableObject
     private bool _failed;
     private bool _rejectedByFocus;
 
-    internal SnowballAction(SnowballInteractionService service, FriendEntry friend)
+    internal SnowballAction(
+        SnowballInteractionService service,
+        FriendEntry friend,
+        ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
         _service = service;
         _friend = friend;
-        // 중복 전송은 서비스의 대상별 쿨다운으로 제한하고 응답 대기는 차단하지 않는다.
+        _projectileKind = projectileKind;
+        // 중복 전송은 서비스의 대상별 공유 쿨다운으로 제한하고 응답 대기는 차단하지 않는다.
         Command = new AsyncRelayCommand(ExecuteAsync, CanSend, AsyncRelayCommandOptions.AllowConcurrentExecutions);
     }
 
+    private string BaseIcon => _projectileKind == ThrowProjectileKind.Egg ? "🥚" : "❄";
+    private string ActionLabel => _projectileKind == ThrowProjectileKind.Egg ? "달걀 던지기" : "눈던지기";
+
+    public ThrowProjectileKind ProjectileKind => _projectileKind;
     public IAsyncRelayCommand Command { get; }
-    public string Icon => _waiting ? "1초" : _failed ? "!" : "❄";
+    public string Icon => _waiting ? "1초" : _failed ? "!" : BaseIcon;
     public string MenuText => _service.IsBlockedByPomodoroFocus(_friend.PetId)
-        ? $"❄  눈던지기 · {FriendOperationErrorCodes.PomodoroFocusMessage}"
-        : _waiting ? "❄  눈던지기 · 대기" : _failed ? "❄  눈던지기 · 전송 실패" : "❄  눈던지기";
+        ? $"{BaseIcon}  {ActionLabel} · {FriendOperationErrorCodes.PomodoroFocusMessage}"
+        : _waiting ? $"{BaseIcon}  {ActionLabel} · 대기"
+        : _failed ? $"{BaseIcon}  {ActionLabel} · 전송 실패"
+        : $"{BaseIcon}  {ActionLabel}";
     public string Tooltip => _service.IsBlockedByPomodoroFocus(_friend.PetId) || _rejectedByFocus
         ? FriendOperationErrorCodes.PomodoroFocusMessage
-        : _service.GetStatus(_friend.PetId) switch
+        : _service.GetStatus(_friend.PetId, _projectileKind) switch
         {
-            SnowballPeerStatus.Offline => "눈던지기 · 친구가 오프라인입니다.",
-            SnowballPeerStatus.Unsupported => "눈던지기 · 상대 앱 업데이트가 필요합니다.",
-            _ when _waiting => "눈던지기 · 잠시 후 다시 보낼 수 있습니다.",
-            _ when _failed => "눈던지기 · 전송에 실패했습니다.",
-            _ => "눈던지기"
+            SnowballPeerStatus.Offline => $"{ActionLabel} · 친구가 오프라인입니다.",
+            SnowballPeerStatus.Unsupported => $"{ActionLabel} · 상대 앱 업데이트가 필요합니다.",
+            _ when _waiting => $"{ActionLabel} · 잠시 후 다시 보낼 수 있습니다.",
+            _ when _failed => $"{ActionLabel} · 전송에 실패했습니다.",
+            _ => ActionLabel
         };
 
     internal void UpdateFriend(FriendEntry friend)
@@ -499,7 +540,7 @@ public sealed class SnowballAction : ObservableObject
 
     private bool CanSend() => !_waiting && !string.IsNullOrWhiteSpace(_friend.PairSecretBase64)
         && !_service.IsBlockedByPomodoroFocus(_friend.PetId)
-        && _service.GetStatus(_friend.PetId) == SnowballPeerStatus.Available
+        && _service.GetStatus(_friend.PetId, _projectileKind) == SnowballPeerStatus.Available
         && _service.GetCooldownRemaining(_friend.PetId) == TimeSpan.Zero;
 
     [System.Reflection.Obfuscation(Exclude = false)]
@@ -514,7 +555,7 @@ public sealed class SnowballAction : ObservableObject
         Refresh();
         try
         {
-            var result = await _service.SendDetailedAsync(friend, requestId);
+            var result = await _service.SendDetailedAsync(friend, _projectileKind, requestId);
             // 이전 요청이 늦게 끝나더라도 최신 요청의 표시 상태는 바꾸지 않는다.
             if (_latestRequestId != requestId) return;
             _failed = !result.Succeeded;

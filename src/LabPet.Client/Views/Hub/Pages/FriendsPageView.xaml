@@ -330,17 +330,24 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Button Grid.Column="0" Content="♥" Command="{Binding SendQuickReactionCommand}" CommandParameter="♥" IsEnabled="{Binding SelectedFriend.CanInteract, FallbackValue=False}" ToolTip="{Binding SelectedFriend.InteractionTooltip}" ToolTipService.ShowOnDisabled="True" Height="34" Margin="0,0,4,0" Padding="0" />
                             <Button Grid.Column="1" Content="👏" Command="{Binding SendQuickReactionCommand}" CommandParameter="👏" IsEnabled="{Binding SelectedFriend.CanInteract, FallbackValue=False}" ToolTip="{Binding SelectedFriend.InteractionTooltip}" ToolTipService.ShowOnDisabled="True" Height="34" Margin="0,0,4,0" Padding="0" />
                             <Button Grid.Column="2" Content="🎵" Command="{Binding SendQuickReactionCommand}" CommandParameter="🎵" IsEnabled="{Binding SelectedFriend.CanInteract, FallbackValue=False}" ToolTip="{Binding SelectedFriend.InteractionTooltip}" ToolTipService.ShowOnDisabled="True" Height="34" Margin="0,0,4,0" Padding="0" />
                             <Button Grid.Column="3" Content="🔥" Command="{Binding SendQuickReactionCommand}" CommandParameter="🔥" IsEnabled="{Binding SelectedFriend.CanInteract, FallbackValue=False}" ToolTip="{Binding SelectedFriend.InteractionTooltip}" ToolTipService.ShowOnDisabled="True" Height="34" Margin="0,0,4,0" Padding="0" />
                             <Button Grid.Column="4" Content="인사하기 보내기" Command="{Binding SendPetInteractionCommand}" IsEnabled="{Binding SelectedFriend.CanInteract, FallbackValue=False}" ToolTip="{Binding SelectedFriend.InteractionTooltip}" ToolTipService.ShowOnDisabled="True" Height="34" Margin="0,0,4,0" />
-                            <Button x:Name="SnowballQuickReactionButton" Grid.Column="5" Width="38" Height="34" Padding="0"
+                            <Button x:Name="SnowballQuickReactionButton" Grid.Column="5" Width="38" Height="34" Padding="0" Margin="0,0,4,0"
                                     Content="{Binding SelectedFriend.Snowball.Icon, FallbackValue=❄}"
                                     ToolTip="{Binding SelectedFriend.Snowball.Tooltip, FallbackValue=눈던지기}"
                                     AutomationProperties.Name="눈던지기" ToolTipService.ShowOnDisabled="True"
                                     Command="{Binding SelectedFriend.Snowball.Command}" />
+                            <Button x:Name="EggQuickReactionButton" Grid.Column="6" Width="38" Height="34" Padding="0"
+                                    Content="{Binding SelectedFriend.Egg.Icon, FallbackValue=🥚}"
+                                    ContentTemplate="{StaticResource EggActionIconContentTemplate}"
+                                    ToolTip="{Binding SelectedFriend.Egg.Tooltip, FallbackValue='달걀 던지기'}"
+                                    AutomationProperties.Name="달걀 던지기" ToolTipService.ShowOnDisabled="True"
+                                    Command="{Binding SelectedFriend.Egg.Command}" />
                         </Grid>
 
                         <Separator Margin="0,2,0,10" />

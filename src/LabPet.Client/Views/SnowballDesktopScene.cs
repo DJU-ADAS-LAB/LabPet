@@ -5,6 +5,7 @@ using LabPet.Client.Diagnostics;
 using LabPet.Client.Interop;
 using LabPet.Client.Rendering;
 using LabPet.Shared.Models;
+using LabPet.Shared.Protocol;
 
 namespace LabPet.Client.Views;
 
@@ -33,7 +34,8 @@ internal sealed class SnowballDesktopScene : IDisposable
         pet.Closing += OnPetClosing;
     }
 
-    internal bool TryReceive(Guid senderId, Guid eventId, PetAppearance appearance)
+    internal bool TryReceive(Guid senderId, Guid eventId, PetAppearance appearance,
+        ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
         _pet.Dispatcher.VerifyAccess();
         if (_disposed || senderId == Guid.Empty || eventId == Guid.Empty || !_pet.IsAvailableForMessages
@@ -44,7 +46,7 @@ internal sealed class SnowballDesktopScene : IDisposable
             if (!TryUseMonitor(monitor)) return false;
             var scene = _scene!;
             var snapshot = appearance.Clone();
-            var accepted = scene.TryReceive(senderId, eventId, id => CreateActor(senderId, id, snapshot));
+            var accepted = scene.TryReceive(senderId, eventId, id => CreateActor(senderId, id, snapshot, projectileKind), projectileKind);
             if (ReferenceEquals(_scene, scene) && !scene.HasWork) Reset();
             return accepted;
         }
@@ -56,7 +58,8 @@ internal sealed class SnowballDesktopScene : IDisposable
         }
     }
 
-    internal bool TryReceiveWitness(Guid senderId, Guid targetId, Guid eventId)
+    internal bool TryReceiveWitness(Guid senderId, Guid targetId, Guid eventId,
+        ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
         _pet.Dispatcher.VerifyAccess();
         if (_disposed || senderId == Guid.Empty || targetId == Guid.Empty || senderId == targetId
@@ -79,7 +82,8 @@ internal sealed class SnowballDesktopScene : IDisposable
                 senderId,
                 targetId,
                 eventId,
-                id => new SnowballVisitorActor(_overlay!, senderVisitor, id, targetId, ResolveVisitor, PlaceFlight));
+                id => new SnowballVisitorActor(_overlay!, senderVisitor, id, targetId, ResolveVisitor, PlaceFlight, projectileKind),
+                projectileKind);
             if (ReferenceEquals(_scene, scene) && !scene.HasWork) Reset();
             return accepted;
         }
@@ -161,7 +165,8 @@ internal sealed class SnowballDesktopScene : IDisposable
         if (_outgoingQueue is { } queue)
             _scene.AttachOutgoing(new SnowballOutgoingActor(_pet, queue, _overlay, () => _monitor,
                 ResolveVisitor, _scene.FindTemporary, PlaceFlight));
-        _ = new SnowballSceneLoop(_overlay, _scene, GetTarget, _ => _pet.TryTriggerSnowballHit(),
+        var activeScene = _scene;
+        _ = new SnowballSceneLoop(_overlay, _scene, GetTarget, _ => _pet.TryTriggerProjectileHit(activeScene.LastImpactedProjectileKind),
             () =>
             {
                 Reset();
@@ -205,7 +210,8 @@ internal sealed class SnowballDesktopScene : IDisposable
     private VisitorPetWindow? ResolveVisitor(Guid petId)
         => _findVisitor(petId.ToString("D"));
 
-    private void LaunchWitnessFlight(Guid senderId, Guid targetId, Guid eventId, Point hand, Action onTravelEnd)
+    private void LaunchWitnessFlight(Guid senderId, Guid targetId, Guid eventId, Point hand,
+        ThrowProjectileKind projectileKind, Action onTravelEnd)
     {
         if (_disposed || _overlay is not { } overlay)
         {
@@ -270,11 +276,12 @@ internal sealed class SnowballDesktopScene : IDisposable
             height: 80.0,
             place: point => PlaceFlight(point, enteredEscapeMonitor ? clipMonitor : null),
             resolveTarget: FollowTarget,
-            onImpact: () => live?.TriggerSnowballHit(),
+            onImpact: () => live?.TriggerProjectileHit(projectileKind),
             escaped: HasEscaped,
             escapeWhenLost: Escape,
             endTravel: onTravelEnd,
-            senderId: senderId);
+            senderId: senderId,
+            projectileKind: projectileKind);
 
         if (!launched)
         {
@@ -282,10 +289,11 @@ internal sealed class SnowballDesktopScene : IDisposable
         }
     }
 
-    private ISnowballActor CreateActor(Guid senderId, Guid eventId, PetAppearance appearance)
+    private ISnowballActor CreateActor(Guid senderId, Guid eventId, PetAppearance appearance,
+        ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
         if (_findVisitor(senderId.ToString("D")) is { IsAvailableForMessages: true } visitor)
-            return new SnowballVisitorActor(_overlay!, visitor, eventId, targetPetId: null, ResolveVisitor, PlaceFlight);
+            return new SnowballVisitorActor(_overlay!, visitor, eventId, targetPetId: null, ResolveVisitor, PlaceFlight, projectileKind);
 
         var scale = _pet.SnowballPetScale;
         var size = PetDisplayLayoutHelper.ComputeViewportSize(scale);
@@ -296,7 +304,7 @@ internal sealed class SnowballDesktopScene : IDisposable
         var visual = new SnowballPetVisual(_factory, appearance, scale);
         try
         {
-            return new SnowballTemporaryActor(_overlay!, visual, spawn, eventId);
+            return new SnowballTemporaryActor(_overlay!, visual, spawn, eventId, projectileKind);
         }
         catch
         {

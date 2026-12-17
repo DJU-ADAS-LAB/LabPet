@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Shapes;
+using LabPet.Shared.Protocol;
 
 namespace LabPet.Client.Rendering;
 
@@ -11,35 +10,35 @@ internal readonly record struct SnowballFlightPlacement(Canvas Canvas, Point Loc
 internal sealed class SnowballFlightVisual : Canvas, IDisposable
 {
     private readonly SnowballTrajectory _trajectory;
-    private readonly Ellipse _ball;
+    private readonly FrameworkElement _projectile;
     private readonly Func<Point, SnowballFlightPlacement?>? _placePhysical;
     private readonly Func<Point, bool>? _escaped;
-    private SnowballImpactVisual? _impact;
+    private readonly bool _spinClockwise;
+    private IProjectileImpactVisual? _impact;
+    private Point? _impactPhysicalAnchor;
+    private double _flightElapsed;
     private bool _disposed;
     private bool _finishedWithoutImpact;
     private bool _extendedForMovingTarget;
+    internal ThrowProjectileKind ProjectileKind { get; }
     internal bool IsComplete => _disposed || _finishedWithoutImpact || (_impact?.IsComplete ?? false);
     internal bool IsPhysical => _placePhysical is not null;
     internal bool IsFlying => !IsComplete && !_trajectory.IsComplete;
     internal Point Position => _trajectory.Position;
 
     internal SnowballFlightVisual(Point start, Point target, double durationSeconds, double arcHeight,
-        Func<Point, SnowballFlightPlacement?>? placePhysical = null, Func<Point, bool>? escaped = null)
+        Func<Point, SnowballFlightPlacement?>? placePhysical = null, Func<Point, bool>? escaped = null,
+        ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
+        ProjectileKind = projectileKind;
+        _spinClockwise = target.X >= start.X;
         _trajectory = new SnowballTrajectory(start, target, durationSeconds, arcHeight);
         _placePhysical = placePhysical;
         _escaped = escaped;
         IsHitTestVisible = false;
         Focusable = false;
-        _ball = new Ellipse
-        {
-            Width = 14, Height = 14,
-            Fill = Brushes.Snow,
-            Stroke = Brushes.LightBlue,
-            StrokeThickness = 1,
-            IsHitTestVisible = false
-        };
-        Children.Add(_ball);
+        _projectile = ProjectileVisualFactory.CreateProjectileVisual(projectileKind, baseDiameterDip: 14, forFlight: true);
+        Children.Add(_projectile);
         PlaceBall();
     }
 
@@ -57,28 +56,45 @@ internal sealed class SnowballFlightVisual : Canvas, IDisposable
         _trajectory.Redirect(target, 0.12);
     }
 
+    internal void TrackImpactPhysical(Point target)
+    {
+        if (_disposed || _impact is null) return;
+        _impactPhysicalAnchor = target;
+    }
+
     internal void RedirectOutside(Point target, double seconds)
     {
         if (IsFlying) _trajectory.Redirect(target, seconds);
     }
 
     /// <summary>명중한 호출에서만 true. 소유자는 피격 반응·타임라인 통지를 한 번 처리한다.</summary>
-    internal bool Advance(double deltaSeconds, bool canImpact = true)
+    internal bool Advance(double deltaSeconds, bool canImpact = true, Point? impactTargetDip = null)
     {
         Dispatcher.VerifyAccess();
         if (IsComplete || !double.IsFinite(deltaSeconds) || deltaSeconds <= 0) return false;
         if (_impact is { } impact)
         {
-            if (_placePhysical is not null && PlaceBall() is { } effectCenter)
+            if (_placePhysical is not null)
             {
-                SetLeft(impact, effectCenter.X - 50);
-                SetTop(impact, effectCenter.Y - 50);
+                if (PlaceAt(_impactPhysicalAnchor ?? Position) is { } effectCenter)
+                {
+                    SetLeft(impact.Element, effectCenter.X - impact.HalfExtentDip);
+                    SetTop(impact.Element, effectCenter.Y - impact.HalfExtentDip);
+                }
+            }
+            else if (impactTargetDip is { } followDip && double.IsFinite(followDip.X) && double.IsFinite(followDip.Y))
+            {
+                // 달걀 등 명중 잔여 연출이 내 펫 드래그 이동을 자연스럽게 따라붙는다.
+                SetLeft(impact.Element, followDip.X - impact.HalfExtentDip);
+                SetTop(impact.Element, followDip.Y - impact.HalfExtentDip);
             }
             impact.Advance(deltaSeconds);
             return false;
         }
         var remaining = _trajectory.RemainingSeconds;
         var hit = _trajectory.Advance(deltaSeconds);
+        _flightElapsed += deltaSeconds;
+        ProjectileVisualFactory.UpdateFlightSpin(_projectile, ProjectileKind, _flightElapsed, _spinClockwise);
         if (_escaped?.Invoke(Position) == true || (hit && !canImpact))
         {
             _finishedWithoutImpact = true;
@@ -91,21 +107,24 @@ internal sealed class SnowballFlightVisual : Canvas, IDisposable
             _finishedWithoutImpact = true;
             return false;
         }
-        Children.Remove(_ball);
-        _impact = new SnowballImpactVisual();
-        SetLeft(_impact, impactCenter.X - 50);
-        SetTop(_impact, impactCenter.Y - 50);
-        Children.Add(_impact);
+        Children.Remove(_projectile);
+        _impactPhysicalAnchor = Position;
+        _impact = ProjectileVisualFactory.CreateImpactVisual(ProjectileKind);
+        SetLeft(_impact.Element, impactCenter.X - _impact.HalfExtentDip);
+        SetTop(_impact.Element, impactCenter.Y - _impact.HalfExtentDip);
+        Children.Add(_impact.Element);
         _impact.Advance(Math.Max(0, deltaSeconds - remaining));
         return true;
     }
 
-    private Point? PlaceBall()
+    private Point? PlaceBall() => PlaceAt(Position);
+
+    private Point? PlaceAt(Point position)
     {
-        var local = Position;
+        var local = position;
         if (_placePhysical is not null)
         {
-            var placement = _placePhysical(Position);
+            var placement = _placePhysical(position);
             var parent = Parent as Canvas;
             if (!ReferenceEquals(parent, placement?.Canvas))
             {
@@ -115,8 +134,8 @@ internal sealed class SnowballFlightVisual : Canvas, IDisposable
             if (placement is not { } placed) return null;
             local = placed.Local;
         }
-        SetLeft(_ball, local.X - 7);
-        SetTop(_ball, local.Y - 7);
+        SetLeft(_projectile, local.X - _projectile.Width / 2);
+        SetTop(_projectile, local.Y - _projectile.Height / 2);
         return local;
     }
 

@@ -886,12 +886,14 @@ public partial class PetWindow : Window, IMessageBubbleTarget, IPetRenderPartici
         _animator.CancelSnowballInteraction(preserveHit: true);
     }
 
-    /// <summary>공용 눈덩이 연출 관리자가 명중 시 UI 스레드에서 호출한다.</summary>
-    internal bool TryTriggerSnowballHit()
+    /// <summary>공용 투척 연출 관리자가 명중 시 UI 스레드에서 호출한다.</summary>
+    internal bool TryTriggerSnowballHit() => TryTriggerProjectileHit(LabPet.Shared.Protocol.ThrowProjectileKind.Snowball);
+
+    internal bool TryTriggerProjectileHit(LabPet.Shared.Protocol.ThrowProjectileKind projectileKind)
     {
         // 숨김·종료·리그 해제 이후의 늦은 명중은 재생하지 않는다.
         if (!TryGetSnowballTargetPhysical(out _)) return false;
-        _animator.TriggerSnowballHit();
+        _animator.TriggerProjectileHit(projectileKind);
         // 유휴 갱신 중에도 짧은 피격 반응을 부드럽게 재생한다.
         _renderScheduler.RequestActiveBoost();
         return true;

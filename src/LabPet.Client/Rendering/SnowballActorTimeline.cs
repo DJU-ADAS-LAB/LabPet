@@ -1,3 +1,5 @@
+using LabPet.Shared.Protocol;
+
 namespace LabPet.Client.Rendering;
 
 internal enum SnowballActorPhase { Entering, Throwing, WaitingForImpact, Laughing, Exiting, Complete }
@@ -19,8 +21,10 @@ internal sealed class SnowballActorTimeline
     private readonly HashSet<Guid> _inFlight = [];
     private Guid _current;
     private Guid? _currentTargetPetId;
+    private ThrowProjectileKind _currentProjectileKind = ThrowProjectileKind.Snowball;
     private Guid? _pending;
     private Guid? _pendingTargetPetId;
+    private ThrowProjectileKind _pendingProjectileKind = ThrowProjectileKind.Snowball;
     private double _pendingAt;
     private double _clock;
     private double _elapsed;
@@ -30,6 +34,7 @@ internal sealed class SnowballActorTimeline
 
     internal SnowballActorPhase Phase { get; private set; }
     internal Guid? CurrentTargetPetId => _currentTargetPetId;
+    internal ThrowProjectileKind CurrentProjectileKind => _currentProjectileKind;
     internal int PendingCount => _pending.HasValue ? 1 : 0;
     internal int InFlightCount => _inFlight.Count;
     internal double ThrowElapsed => Phase == SnowballActorPhase.Throwing ? _elapsed : 0;
@@ -44,20 +49,28 @@ internal sealed class SnowballActorTimeline
     };
     internal double LaughProgress => Phase == SnowballActorPhase.Laughing ? _elapsed / LaughSeconds : 0;
 
-    internal SnowballActorTimeline(Guid firstEventId, bool isVisitor, Guid? firstTargetPetId = null)
+    internal SnowballActorTimeline(
+        Guid firstEventId,
+        bool isVisitor,
+        Guid? firstTargetPetId = null,
+        ThrowProjectileKind firstProjectileKind = ThrowProjectileKind.Snowball)
     {
         if (firstEventId == Guid.Empty) throw new ArgumentException("Event ID is required.", nameof(firstEventId));
         _visitor = isVisitor;
         _current = firstEventId;
         _currentTargetPetId = firstTargetPetId == Guid.Empty ? null : firstTargetPetId;
+        _currentProjectileKind = firstProjectileKind;
         Remember(firstEventId);
         Phase = isVisitor ? SnowballActorPhase.Throwing : SnowballActorPhase.Entering;
     }
 
     /// <summary>false일 때 수락된 연출이 아니므로 호출자는 성공으로 처리하지 않는다.</summary>
-    internal bool TryEnqueue(Guid eventId) => TryEnqueue(eventId, targetPetId: null);
+    internal bool TryEnqueue(Guid eventId) => TryEnqueue(eventId, targetPetId: null, ThrowProjectileKind.Snowball);
 
-    internal bool TryEnqueue(Guid eventId, Guid? targetPetId)
+    internal bool TryEnqueue(
+        Guid eventId,
+        Guid? targetPetId,
+        ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
         ExpirePending();
         if (eventId == Guid.Empty || Phase == SnowballActorPhase.Complete
@@ -65,6 +78,7 @@ internal sealed class SnowballActorTimeline
         Remember(eventId);
         _pending = eventId;
         _pendingTargetPetId = targetPetId == Guid.Empty ? null : targetPetId;
+        _pendingProjectileKind = projectileKind;
         _pendingAt = _clock;
         if (Phase == SnowballActorPhase.Exiting)
         {
@@ -202,8 +216,10 @@ internal sealed class SnowballActorTimeline
         if (_pending is not { } next) return false;
         _current = next;
         _currentTargetPetId = _pendingTargetPetId;
+        _currentProjectileKind = _pendingProjectileKind;
         _pending = null;
         _pendingTargetPetId = null;
+        _pendingProjectileKind = ThrowProjectileKind.Snowball;
         _released = false;
         SetPhase(SnowballActorPhase.Throwing);
         return true;
@@ -215,6 +231,7 @@ internal sealed class SnowballActorTimeline
         {
             _pending = null;
             _pendingTargetPetId = null;
+            _pendingProjectileKind = ThrowProjectileKind.Snowball;
         }
     }
 

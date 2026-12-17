@@ -371,6 +371,7 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
         {
             DismissButton.BeginAnimation(OpacityProperty,
                 new DoubleAnimation(_petOpacity, TimeSpan.FromMilliseconds(80)));
+            SyncInteractionOverlayOpacity();
         }
 
         UpdatePetOverlayLayout();
@@ -398,7 +399,8 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
     {
         _dismissHideTimer.Stop();
         if (!VisitorViewport.IsMouseOver && !DismissButton.IsMouseOver
-            && _interactionStrip?.IsMouseOver != true)
+            && _interactionStrip?.IsMouseOver != true
+            && _leftInteractionStrip?.IsMouseOver != true)
         {
             SetDismissButtonVisible(false);
         }
@@ -432,20 +434,32 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
             return;
         }
 
-        var anchor = new Point3D(
+        var rightAnchor = new Point3D(
             bounds.X + bounds.SizeX * 0.88,
             bounds.Y + bounds.SizeY * 0.86,
             bounds.Z + bounds.SizeZ * 0.70);
-        if (VisitorPetVisual.TransformToAncestor(VisitorViewport).TryTransform(anchor, out var position))
+        if (VisitorPetVisual.TransformToAncestor(VisitorViewport).TryTransform(rightAnchor, out var position))
         {
-            var left = Math.Clamp(position.X + 10, 4, Math.Max(4, VisitorViewport.ActualWidth - DismissButton.Width - 4));
+            var rightLeft = Math.Clamp(position.X + 10, 4, Math.Max(4, VisitorViewport.ActualWidth - DismissButton.Width - 4));
             var stripHeight = DismissButton.Height * 3 + 10;
             // 종류별 몸체 높이 대신 공통 뷰포트 비율로 버튼 묶음의 높이를 맞춘다.
             var top = Math.Clamp(VisitorViewport.ActualHeight * 0.25, 0,
                 Math.Max(0, VisitorViewport.ActualHeight - stripHeight));
-            Canvas.SetLeft(DismissButton, left);
+            Canvas.SetLeft(DismissButton, rightLeft);
             Canvas.SetTop(DismissButton, top);
-            PositionInteractionOverlay(left, top);
+
+            var leftAnchor = new Point3D(
+                bounds.X + bounds.SizeX * 0.12,
+                bounds.Y + bounds.SizeY * 0.86,
+                bounds.Z + bounds.SizeZ * 0.70);
+            var symmetricFallback = VisitorViewport.ActualWidth - rightLeft - DismissButton.Width;
+            var rawLeft = VisitorPetVisual.TransformToAncestor(VisitorViewport).TryTransform(leftAnchor, out var leftPosition)
+                ? leftPosition.X - 10 - DismissButton.Width
+                : symmetricFallback;
+            var maxLeft = Math.Max(4, rightLeft - DismissButton.Width - 6);
+            var leftSideX = Math.Clamp(rawLeft, 4, maxLeft);
+
+            PositionInteractionOverlay(rightLeft, top, leftSideX);
         }
     }
 
@@ -487,6 +501,7 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
     public void ApplyFriendState(FriendEntry friend, PetAppearance appearance)
     {
         SnowballMenuItem.DataContext = _snowballs?.ForFriend(friend);
+        EggMenuItem.DataContext = _snowballs?.ForFriend(friend, LabPet.Shared.Protocol.ThrowProjectileKind.Egg);
         _friend = friend;
         var livePeer = _social.DiscoveredPeers.FirstOrDefault(p => string.Equals(p.PetId, friend.PetId, StringComparison.OrdinalIgnoreCase));
         var display = new FriendListItemViewModel(friend, livePeer, false, true);
@@ -1413,17 +1428,20 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
             && PetDisplayLayoutHelper.TryGetSnowballBodyPhysical(VisitorViewport, VisitorPetVisual, _currentRig, out target);
     }
 
-    internal void TriggerSnowballHit()
+    internal void TriggerSnowballHit() => TriggerProjectileHit(LabPet.Shared.Protocol.ThrowProjectileKind.Snowball);
+
+    internal void TriggerProjectileHit(LabPet.Shared.Protocol.ThrowProjectileKind projectileKind)
     {
         if (IsAvailableForMessages)
         {
-            _animator.TriggerSnowballHit();
+            _animator.TriggerProjectileHit(projectileKind);
             _renderScheduler.RequestActiveBoost();
         }
     }
 
     bool ISnowballTarget.TryGetSnowballTargetPhysical(out Point target) => TryGetSnowballTargetPhysical(out target);
     void ISnowballTarget.TriggerSnowballHit() => TriggerSnowballHit();
+    void ISnowballTarget.TriggerProjectileHit(LabPet.Shared.Protocol.ThrowProjectileKind projectileKind) => TriggerProjectileHit(projectileKind);
 
     internal bool AdvanceSnowballPose(SnowballActorPhase phase, double? startThrowFrom, double seconds, double lookX, double lookY)
     {
@@ -1751,6 +1769,7 @@ public partial class VisitorPetWindow : Window, IMessageBubbleTarget, ISnowballT
             : isFocusBlocked ? FriendOperationErrorCodes.PomodoroFocusMessage
             : livePeer.RequiresUpdate ? "상대 앱 업데이트가 필요합니다." : "인사하기";
         SnowballMenuItem.IsEnabled = livePeer is not null && !livePeer.RequiresUpdate && !isFocusBlocked;
+        EggMenuItem.IsEnabled = livePeer is not null && !livePeer.RequiresUpdate && !isFocusBlocked;
 
         if (isFollowing)
         {

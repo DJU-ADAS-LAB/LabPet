@@ -1,8 +1,14 @@
 using System.Windows;
+using LabPet.Shared.Protocol;
 
 namespace LabPet.Client.Rendering;
 
-internal readonly record struct SnowballOutgoingRequest(Guid EventId, Guid TargetPetId, long SentAt, long QueuedAt);
+internal readonly record struct SnowballOutgoingRequest(
+    Guid EventId,
+    Guid TargetPetId,
+    long SentAt,
+    long QueuedAt,
+    ThrowProjectileKind ProjectileKind = ThrowProjectileKind.Snowball);
 
 /// <summary>전송 직전에 슬롯을 확보한다. 전송은 병렬로 완료할 수 있고 연출은 요청 순서를 유지한다.</summary>
 internal sealed class SnowballOutgoingQueue(TimeProvider clock)
@@ -24,13 +30,13 @@ internal sealed class SnowballOutgoingQueue(TimeProvider clock)
         return true;
     }
 
-    internal bool Complete(Guid id, Guid targetPetId, long sentAt)
+    internal bool Complete(Guid id, Guid targetPetId, long sentAt, ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
         if (targetPetId == Guid.Empty || !_reservations.Remove(id, out var slot)) return false;
         _recent.Add(id);
         _recentOrder.Enqueue(id);
         if (_recentOrder.Count > RecentEventCapacity) _recent.Remove(_recentOrder.Dequeue());
-        slot.Value = new(id, targetPetId, sentAt, clock.GetTimestamp());
+        slot.Value = new(id, targetPetId, sentAt, clock.GetTimestamp(), projectileKind);
         DrainAdmissions();
         return true;
     }
@@ -82,6 +88,7 @@ internal sealed class SnowballOutgoingTimeline(SnowballOutgoingQueue queue)
     internal bool HasWork => _active is not null || queue.Count > 0 || _needsLaugh || _laughRemaining > 0;
     internal bool IsPreparing => _active is not null && !_released && _progress < SnowballThrowPose.ReleaseSeconds;
     internal Guid? ActiveEventId => _active?.EventId;
+    internal ThrowProjectileKind ActiveProjectileKind => _active?.ProjectileKind ?? ThrowProjectileKind.Snowball;
 
     internal void Advance(double seconds, bool blocked, Func<SnowballOutgoingRequest, Vector> aim,
         Action<Vector?, SnowballThrowPose?, bool, double> updatePose, Action<SnowballOutgoingRequest> launch,

@@ -199,6 +199,9 @@
                     <MenuItem x:Name="SnowballMenuItem" Header="{Binding MenuText, FallbackValue='❄  눈던지기'}"
                               ToolTip="{Binding Tooltip, FallbackValue=눈던지기}" ToolTipService.ShowOnDisabled="True"
                               AutomationProperties.Name="눈던지기" Command="{Binding Command}" />
+                    <MenuItem x:Name="EggMenuItem" Header="{Binding MenuText, FallbackValue='🥚  달걀 던지기'}"
+                              ToolTip="{Binding Tooltip, FallbackValue='달걀 던지기'}" ToolTipService.ShowOnDisabled="True"
+                              AutomationProperties.Name="달걀 던지기" Command="{Binding Command}" />
                     <MenuItem x:Name="MusicFollowMenuItem" Header="🎵  노래 따라하기" ToolTipService.ShowOnDisabled="True" Click="ToggleMusicFollowMenu_Click" />
                     <Separator />
                     <MenuItem Header="✕  친구 돌려보내기" Click="DismissMenu_Click" />

@@ -153,8 +153,8 @@
                     <CheckBox Style="{StaticResource HubToggleSwitchStyle}"
                               IsChecked="{Binding VisitorSnowballWitnessEnabled}">
                         <StackPanel>
-                            <TextBlock Text="데려온 펫들끼리 눈덩이 던지기 표시" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource HubTextPrimaryBrush}" />
-                            <TextBlock Text="바탕화면에 데려온 친구 펫들끼리 눈덩이를 던지면 내 화면에서도 투척과 명중 연출을 보여줍니다. 끄면 방문 펫 간 눈덩이 관전을 중지합니다."
+                            <TextBlock Text="데려온 펫들끼리 투척(눈덩이·달걀) 표시" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource HubTextPrimaryBrush}" />
+                            <TextBlock Text="바탕화면에 데려온 친구 펫들끼리 눈덩이나 달걀을 던지면 내 화면에서도 투척과 명중 연출을 보여줍니다. 끄면 방문 펫 간 관전을 중지합니다."
                                        Style="{StaticResource HubCaptionTextStyle}"
                                        TextWrapping="Wrap"
                                        Margin="0,2,0,0" />

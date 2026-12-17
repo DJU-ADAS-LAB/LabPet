@@ -131,13 +131,14 @@ public sealed record RelayControlEnvelopeDelivery(string SenderPetId, ControlPac
 public sealed record RelayDeliveryResult(bool Delivered, string? ErrorCode = null, ControlPacketEnvelope? AckEnvelope = null);
 
 /// <summary>
-/// 서버가 관전 등록된 온라인 공통 친구에게 전달하는 방문 펫 간 눈덩이 관전 DTO.
+/// 서버가 관전 등록된 온라인 공통 친구에게 전달하는 방문 펫 간 투척 관전 DTO.
 /// </summary>
 public sealed record SnowballWitnessEventDto(
     string SenderPetId,
     string TargetPetId,
     string EventId,
-    DateTimeOffset TimestampUtc);
+    DateTimeOffset TimestampUtc,
+    string? ProjectileType = null);
 
 /// <summary>
 /// 기기 ECDSA P-256 챌린지-응답 인증 서명/검증 유틸리티.

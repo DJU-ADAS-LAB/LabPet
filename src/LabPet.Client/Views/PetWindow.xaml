@@ -387,7 +387,7 @@
                StaysOpen="True"
                PopupAnimation="Fade">
             <Border x:Name="FriendOverlayCard"
-                    Width="262"
+                    Width="288"
                     Opacity="{Binding PetOpacity}"
                     Margin="8"
                     Padding="10,9"
@@ -531,7 +531,7 @@
                                                            TextTrimming="CharacterEllipsis" />
                                             </Grid>
 
-                                            <!-- 메시지 / 인사하기 / 눈던지기 / 노래 따라하기 / 데려오기 -->
+                                            <!-- 메시지 / 인사하기 / 눈던지기 / 달걀 던지기 / 노래 따라하기 / 데려오기 -->
                                             <StackPanel Grid.Column="1"
                                                         Orientation="Horizontal"
                                                         VerticalAlignment="Center">
@@ -557,6 +557,14 @@
                                                         ToolTipService.ShowOnDisabled="True"
                                                         Style="{StaticResource MiniActionIconButton}"
                                                         Command="{Binding Snowball.Command}"
+                                                        Margin="0,0,3,0" />
+                                                <Button Content="{Binding Egg.Icon, FallbackValue=🥚}"
+                                                        ContentTemplate="{StaticResource EggActionIconContentTemplate}"
+                                                        ToolTip="{Binding Egg.Tooltip, FallbackValue='달걀 던지기'}"
+                                                        AutomationProperties.Name="달걀 던지기"
+                                                        ToolTipService.ShowOnDisabled="True"
+                                                        Style="{StaticResource MiniActionIconButton}"
+                                                        Command="{Binding Egg.Command}"
                                                         Margin="0,0,3,0" />
                                                 <Button Content="{Binding MusicButtonIcon}"
                                                         ToolTip="{Binding MusicTooltip}"

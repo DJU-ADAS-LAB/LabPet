@@ -1,5 +1,6 @@
 using System.Windows.Media;
 using LabPet.Shared.Models;
+using LabPet.Shared.Protocol;
 
 namespace LabPet.Client.Rendering;
 
@@ -185,16 +186,26 @@ public sealed class PetAnimationController
 
     private double _snowballHitRemaining;
     private double _snowballHitPhase;
+    private ThrowProjectileKind _hitProjectileKind = ThrowProjectileKind.Snowball;
     internal bool IsReactingToSnowball => _snowballHitRemaining > 0;
+    internal ThrowProjectileKind LastHitProjectileKind => _hitProjectileKind;
 
     /// <summary>동시 명중은 반응 위상을 초기화하지 않고 남은 시간만 연장한다.</summary>
-    internal void TriggerSnowballHit()
+    internal void TriggerSnowballHit() => TriggerProjectileHit(ThrowProjectileKind.Snowball);
+
+    /// <summary>투사체 종류에 따라 피격 반동(눈덩이 가벼운 반동, 달걀 묵직한 찌그러짐·눈 찡그림)을 적용한다.</summary>
+    internal void TriggerProjectileHit(ThrowProjectileKind projectileKind)
     {
         var rig = _rig;
         if (rig is null) return;
         rig.RootModel.Dispatcher.VerifyAccess();
-        if (!IsReactingToSnowball) _snowballHitPhase = 0;
-        _snowballHitRemaining = Math.Min(0.65, _snowballHitRemaining + 0.35);
+        var switchingToEgg = projectileKind == ThrowProjectileKind.Egg && _hitProjectileKind != ThrowProjectileKind.Egg;
+        if (!IsReactingToSnowball || switchingToEgg) _snowballHitPhase = 0;
+        if (projectileKind == ThrowProjectileKind.Egg || !IsReactingToSnowball)
+            _hitProjectileKind = projectileKind;
+        var addSeconds = projectileKind == ThrowProjectileKind.Egg ? 0.52 : 0.35;
+        var maxSeconds = projectileKind == ThrowProjectileKind.Egg ? 0.78 : 0.65;
+        _snowballHitRemaining = Math.Min(maxSeconds, _snowballHitRemaining + addSeconds);
     }
 
     /// <summary>UI 스레드에서 시작한다. 진행 중인 투척은 초기화하지 않고 호출자 대기열에 남긴다.</summary>
@@ -850,18 +861,38 @@ public sealed class PetAnimationController
         {
             _snowballHitPhase += deltaSeconds;
             _snowballHitRemaining = Math.Max(0, _snowballHitRemaining - deltaSeconds);
-            var hitWeight = PetMotionClips.SmoothStep(_snowballHitPhase / 0.045)
-                * PetMotionClips.SmoothStep(_snowballHitRemaining / 0.12);
+            var isEggHit = _hitProjectileKind == ThrowProjectileKind.Egg;
+            var hitWeight = PetMotionClips.SmoothStep(_snowballHitPhase / (isEggHit ? 0.032 : 0.045))
+                * PetMotionClips.SmoothStep(_snowballHitRemaining / (isEggHit ? 0.16 : 0.12));
             if (_isGrabbed || grabWeight > 0.01 || gameReactionThisFrame) hitWeight = 0;
             var eyeWeight = IsThrowingSnowball ? hitWeight * 0.42 : hitWeight;
             if (IsThrowingSnowball) hitWeight = 0;
-            var recoil = Math.Sin(_snowballHitPhase * 24) * hitWeight;
-            scaleY -= hitWeight * 0.045;
-            bodyPitchExtra -= recoil * 6;
-            headPitchExtra -= hitWeight * 8;
-            headRollExtra += recoil * 4;
-            if (rig.EyeBlinkScale is { } hitEyes)
-                hitEyes.ScaleY += (1.12 - hitEyes.ScaleY) * eyeWeight;
+            if (isEggHit)
+            {
+                // 달걀 피격: 초반 강한 찌그러짐 + 탄성 도리도리 + 순간 눈 질끈 감았다 놀람
+                var slam = Math.Exp(-_snowballHitPhase * 11.0);
+                var recoil = Math.Sin(_snowballHitPhase * 28.0) * hitWeight;
+                scaleY -= hitWeight * (0.088 + 0.048 * slam);
+                bodyPitchExtra -= (recoil * 9.5 + hitWeight * 4.5 * slam);
+                headPitchExtra -= hitWeight * (11.5 + 5.0 * slam);
+                headRollExtra += recoil * 8.0;
+                if (rig.EyeBlinkScale is { } hitEyes)
+                {
+                    var targetEyeY = _snowballHitPhase < 0.18 ? 0.18 : 1.15;
+                    hitEyes.ScaleY += (targetEyeY - hitEyes.ScaleY) * eyeWeight;
+                }
+            }
+            else
+            {
+                var recoil = Math.Sin(_snowballHitPhase * 24) * hitWeight;
+                scaleY -= hitWeight * 0.045;
+                bodyPitchExtra -= recoil * 6;
+                headPitchExtra -= hitWeight * 8;
+                headRollExtra += recoil * 4;
+                if (rig.EyeBlinkScale is { } hitEyes)
+                    hitEyes.ScaleY += (1.12 - hitEyes.ScaleY) * eyeWeight;
+            }
+            if (!IsReactingToSnowball) _hitProjectileKind = ThrowProjectileKind.Snowball;
         }
 
         // 웃음은 기존 자세에 합성하고 새 투척·드래그·게임 반응에는 부드럽게 양보한다.

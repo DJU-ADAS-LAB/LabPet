@@ -832,12 +832,15 @@ public sealed class GcpSignalRTransport : ISocialTransport
     }
 
     public SnowballPeerStatus GetSnowballPeerStatus(string petId)
+        => GetProjectilePeerStatus(petId, ThrowProjectileKind.Snowball);
+
+    public SnowballPeerStatus GetProjectilePeerStatus(string petId, ThrowProjectileKind projectileKind)
     {
         if (!IsRemoteConnected) return SnowballPeerStatus.Offline;
         var peer = GetDiscoveredPeers().FirstOrDefault(p =>
             string.Equals(p.PetId, petId, StringComparison.OrdinalIgnoreCase));
         if (peer is null) return SnowballPeerStatus.Offline;
-        return !peer.RequiresUpdate && PetInteractionPayload.SupportsSnowball(peer.AppVersion)
+        return !peer.RequiresUpdate && PetInteractionPayload.SupportsProjectile(peer.AppVersion, projectileKind)
             ? SnowballPeerStatus.Available : SnowballPeerStatus.Unsupported;
     }
 
@@ -845,16 +848,27 @@ public sealed class GcpSignalRTransport : ISocialTransport
         => (await SendSnowballDetailedAsync(friend, eventId, cancellationToken).ConfigureAwait(false)).Succeeded;
 
     public Task<TransportSendResult> SendSnowballDetailedAsync(FriendEntry friend, Guid eventId, CancellationToken cancellationToken = default)
+        => SendProjectileDetailedAsync(friend, eventId, ThrowProjectileKind.Snowball, cancellationToken);
+
+    public Task<TransportSendResult> SendProjectileDetailedAsync(
+        FriendEntry friend,
+        Guid eventId,
+        ThrowProjectileKind projectileKind,
+        CancellationToken cancellationToken = default)
     {
         if (_localPresence.IsFocusing)
         {
             return Task.FromResult(TransportSendResult.Fail(FriendOperationErrorCodes.PomodoroFocusBlocked));
         }
 
-        if (eventId == Guid.Empty || GetSnowballPeerStatus(friend.PetId) != SnowballPeerStatus.Available)
+        if (eventId == Guid.Empty || GetProjectilePeerStatus(friend.PetId, projectileKind) != SnowballPeerStatus.Available)
             return Task.FromResult(TransportSendResult.Fail());
         return SendEncryptedFriendPacketDetailedAsync(friend, PacketType.PetInteraction,
-            new PetInteractionPayload { InteractionType = PetInteractionPayload.SnowballType, EventId = eventId.ToString("N") },
+            new PetInteractionPayload
+            {
+                InteractionType = PetInteractionPayload.ToInteractionType(projectileKind),
+                EventId = eventId.ToString("N")
+            },
             cancellationToken);
     }
 
@@ -882,9 +896,16 @@ public sealed class GcpSignalRTransport : ISocialTransport
         await PushSnowballWatchTargetsToServerAsync(hub, normalized, cancellationToken).ConfigureAwait(false);
     }
 
+    public Task NotifySnowballWitnessAsync(
+        FriendEntry targetFriend,
+        Guid eventId,
+        CancellationToken cancellationToken = default)
+        => NotifySnowballWitnessAsync(targetFriend, eventId, ThrowProjectileKind.Snowball, cancellationToken);
+
     public async Task NotifySnowballWitnessAsync(
         FriendEntry targetFriend,
         Guid eventId,
+        ThrowProjectileKind projectileKind,
         CancellationToken cancellationToken = default)
     {
         var hub = _hub;
@@ -904,6 +925,7 @@ public sealed class GcpSignalRTransport : ISocialTransport
                 SocialHubConstants.NotifySnowballWitnessMethod,
                 targetGuid.ToString("D"),
                 eventId.ToString("N"),
+                PetInteractionPayload.ToInteractionType(projectileKind),
                 timeoutCts.Token).ConfigureAwait(false);
         }
         catch (HubException ex) when (IsMissingHubMethodException(ex))
@@ -912,7 +934,7 @@ public sealed class GcpSignalRTransport : ISocialTransport
         }
         catch
         {
-            // 관전 전파 실패는 본 1:1 눈덩이 전송에 영향을 주지 않는다.
+            // 관전 전파 실패는 본 1:1 투척 전송에 영향을 주지 않는다.
         }
     }
 
@@ -990,7 +1012,12 @@ public sealed class GcpSignalRTransport : ISocialTransport
             return;
         }
 
-        SnowballWitnessReceived?.Invoke(this, new SnowballWitnessReceivedEventArgs(senderId, targetId, eventId, dto.TimestampUtc));
+        if (!PetInteractionPayload.TryParseWitnessProjectileKind(dto.ProjectileType, out var projectileKind))
+        {
+            return;
+        }
+
+        SnowballWitnessReceived?.Invoke(this, new SnowballWitnessReceivedEventArgs(senderId, targetId, eventId, dto.TimestampUtc, projectileKind));
     }
 
     private static bool IsMissingHubMethodException(HubException ex)
@@ -1934,12 +1961,12 @@ public sealed class GcpSignalRTransport : ISocialTransport
                     break;
                 }
 
-                if (p?.InteractionType != PetInteractionPayload.SnowballType
-                    || !Guid.TryParseExact(p.EventId, "N", out var eventId) || eventId == Guid.Empty
-                    || !PetInteractionPayload.SupportsSnowball(header.AppVersion))
+                if (!PetInteractionPayload.TryParseProjectileKind(p?.InteractionType, out var projectileKind)
+                    || !Guid.TryParseExact(p?.EventId, "N", out var eventId) || eventId == Guid.Empty
+                    || !PetInteractionPayload.SupportsProjectile(header.AppVersion, projectileKind))
                     return RejectAck(header.MessageId, "INVALID_INTERACTION");
 
-                SnowballReceived?.Invoke(this, new SnowballReceivedEventArgs(header.SenderPetId, eventId, header.TimestampUtc));
+                SnowballReceived?.Invoke(this, new SnowballReceivedEventArgs(header.SenderPetId, eventId, header.TimestampUtc, projectileKind));
                 break;
             }
 

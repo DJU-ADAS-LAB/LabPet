@@ -607,7 +607,7 @@ public sealed class SocialHub(
         return Task.CompletedTask;
     }
 
-    public async Task NotifySnowballWitnessAsync(string targetPetId, string eventId)
+    public async Task NotifySnowballWitnessAsync(string targetPetId, string eventId, string? projectileType = null)
     {
         var senderPetId = RequireAuthenticatedPetId();
         if (!overload.AllowMusicRelay)
@@ -617,7 +617,8 @@ public sealed class SocialHub(
 
         if (!RemoteDtoValidator.ValidatePetId(targetPetId)
             || !Guid.TryParseExact(eventId, "N", out var parsedEventId)
-            || parsedEventId == Guid.Empty)
+            || parsedEventId == Guid.Empty
+            || !PetInteractionPayload.TryParseWitnessProjectileKind(projectileType, out var projectileKind))
         {
             return;
         }
@@ -645,7 +646,10 @@ public sealed class SocialHub(
             return;
         }
 
-        var dto = new SnowballWitnessEventDto(senderPetId, cleanTarget, eventId, DateTimeOffset.UtcNow);
+        var normalizedProjectile = projectileKind == ThrowProjectileKind.Egg
+            ? PetInteractionPayload.EggType
+            : null;
+        var dto = new SnowballWitnessEventDto(senderPetId, cleanTarget, eventId, DateTimeOffset.UtcNow, normalizedProjectile);
         await Clients.Clients(observerConnections)
             .SendAsync(SocialHubConstants.ReceiveSnowballWitnessClientMethod, dto)
             .ConfigureAwait(false);

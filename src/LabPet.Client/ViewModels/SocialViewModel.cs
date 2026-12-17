@@ -72,6 +72,7 @@ public sealed class FriendListItemViewModel
 {
     public FriendEntry Entry { get; }
     public SnowballAction? Snowball { get; init; }
+    public SnowballAction? Egg { get; init; }
     public PetAppearance EffectiveAppearance { get; }
     public bool IsOnline { get; }
     public bool IsMusicActive { get; }
@@ -281,7 +282,8 @@ public sealed partial class SocialViewModel : ObservableObject
             var isVisiting = _isVisitorActivePredicate?.Invoke(friend.PetId) ?? false;
             Friends.Add(new FriendListItemViewModel(friend, live, isFollowing, isVisiting, isLocalFocusing)
             {
-                Snowball = _snowballs?.ForFriend(friend)
+                Snowball = _snowballs?.ForFriend(friend),
+                Egg = _snowballs?.ForFriend(friend, LabPet.Shared.Protocol.ThrowProjectileKind.Egg)
             });
         }
 

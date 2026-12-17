@@ -86,6 +86,7 @@ public sealed partial class QuickOverlayEntry : ObservableObject
             : "내 바탕화면에 데려오기 / 돌려보내기";
     public FriendEntry? Friend { get; set; }
     public SnowballAction? Snowball { get; init; }
+    public SnowballAction? Egg { get; init; }
     public PeerSnapshot? Peer { get; set; }
 
     public string MusicButtonIcon => IsFollowingMusic ? "⏹" : "🎵";
@@ -507,6 +508,7 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
                 IsVisitingDesktop = IsVisitorActive(f.PetId),
                 Friend = f,
                 Snowball = _snowballs?.ForFriend(f),
+                Egg = _snowballs?.ForFriend(f, LabPet.Shared.Protocol.ThrowProjectileKind.Egg),
                 Peer = live
             });
         }

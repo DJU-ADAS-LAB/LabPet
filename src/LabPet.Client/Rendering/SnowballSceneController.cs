@@ -1,6 +1,7 @@
 using System.Windows;
 using LabPet.Client.Diagnostics;
 using LabPet.Client.Views;
+using LabPet.Shared.Protocol;
 
 namespace LabPet.Client.Rendering;
 
@@ -9,13 +10,14 @@ internal sealed partial class SnowballSceneController : IDisposable
 {
     private readonly SnowballOverlayWindow _overlay;
     private readonly Dictionary<Guid, ISnowballActor> _actors = [];
-    private readonly Dictionary<Guid, Guid> _flightOwners = [];
+    private readonly Dictionary<Guid, (Guid SenderId, ThrowProjectileKind ProjectileKind)> _flightOwners = [];
     private bool _disposed;
     private bool _advancing;
     private SnowballOutgoingActor? _outgoing;
     private Func<Guid, VisitorPetWindow?>? _findVisitor;
     private Func<Point, Rect?, SnowballFlightPlacement?>? _placeFlight;
-    private Action<Guid, Guid, Guid, Point, Action>? _launchWitnessFlight;
+    private Action<Guid, Guid, Guid, Point, ThrowProjectileKind, Action>? _launchWitnessFlight;
+    internal ThrowProjectileKind LastImpactedProjectileKind { get; private set; } = ThrowProjectileKind.Snowball;
     internal int ActorCount => _actors.Count;
     internal int MaximumActors { get; }
 
@@ -46,7 +48,7 @@ internal sealed partial class SnowballSceneController : IDisposable
     internal void AttachWitnessSupport(
         Func<Guid, VisitorPetWindow?> findVisitor,
         Func<Point, Rect?, SnowballFlightPlacement?> placeFlight,
-        Action<Guid, Guid, Guid, Point, Action> launchWitnessFlight)
+        Action<Guid, Guid, Guid, Point, ThrowProjectileKind, Action> launchWitnessFlight)
     {
         _findVisitor = findVisitor;
         _placeFlight = placeFlight;
@@ -120,13 +122,13 @@ internal sealed partial class SnowballSceneController : IDisposable
         return true;
     }
 
-    internal bool TryEnqueue(Guid senderId, Guid eventId)
+    internal bool TryEnqueue(Guid senderId, Guid eventId, ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
         _overlay.Dispatcher.VerifyAccess();
         if (_disposed || _advancing || _drainingPending) return false;
         ExpirePending();
         return _pending.Count == 0 && _actors.TryGetValue(senderId, out var actor)
-            && actor.TryEnqueue(eventId);
+            && actor.TryEnqueue(eventId, projectileKind);
     }
 
     internal void Advance(double seconds, Point targetPhysical, Action<Guid> onImpact)
@@ -151,8 +153,9 @@ internal sealed partial class SnowballSceneController : IDisposable
                 remaining -= step;
                 foreach (var id in _overlay.AdvanceFlightsPhysical(step, targetPhysical))
                 {
-                    if (!_flightOwners.Remove(id, out var sender)) continue;
-                    if (_actors.TryGetValue(sender, out var owner)) owner.NotifyImpact(id);
+                    if (!_flightOwners.Remove(id, out var ownerInfo)) continue;
+                    if (_actors.TryGetValue(ownerInfo.SenderId, out var owner)) owner.NotifyImpact(id);
+                    LastImpactedProjectileKind = ownerInfo.ProjectileKind;
                     try { onImpact(id); }
                     catch (Exception ex) { CrashLogWriter.Write("SnowballScene.Impact", ex); }
                     if (_disposed) break;
@@ -174,6 +177,7 @@ internal sealed partial class SnowballSceneController : IDisposable
                         var lookY = Math.Clamp((aimTarget.Y - bounds.Top - safeH / 2) / safeH, -1, 1);
                         pair.Value.Advance(step, lookX, lookY, (id, hand) =>
                         {
+                            var projectileKind = pair.Value.CurrentProjectileKind;
                             if (witnessTargetId is { } targetPetId)
                             {
                                 var senderId = pair.Key;
@@ -191,14 +195,14 @@ internal sealed partial class SnowballSceneController : IDisposable
                                     return;
                                 }
 
-                                _launchWitnessFlight(senderId, targetPetId, id, hand, OnWitnessFlightDone);
+                                _launchWitnessFlight(senderId, targetPetId, id, hand, projectileKind, OnWitnessFlightDone);
                                 return;
                             }
 
                             if (_flightOwners.ContainsKey(id)
-                                || !_overlay.TryLaunchPhysical(pair.Key, id, hand, targetPhysical, 0.6, 80))
+                                || !_overlay.TryLaunchPhysical(pair.Key, id, hand, targetPhysical, 0.6, 80, projectileKind))
                                 throw new InvalidOperationException("Cannot launch the scheduled snowball.");
-                            _flightOwners.Add(id, pair.Key);
+                            _flightOwners.Add(id, (pair.Key, projectileKind));
                         });
                         if (pair.Value.Phase == SnowballActorPhase.Complete) CancelSender(pair.Key);
                     }
@@ -297,7 +301,7 @@ internal sealed partial class SnowballSceneController : IDisposable
             try { actor.Dispose(); }
             catch (Exception ex) { CrashLogWriter.Write("SnowballScene.DisposeActor", ex); }
         }
-        foreach (var pair in _flightOwners.Where(p => p.Value == senderId).ToArray())
+        foreach (var pair in _flightOwners.Where(p => p.Value.SenderId == senderId).ToArray())
             _flightOwners.Remove(pair.Key);
         _overlay.CancelSenderFlights(senderId);
     }

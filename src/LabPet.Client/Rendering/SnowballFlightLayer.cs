@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using LabPet.Client.Diagnostics;
+using LabPet.Shared.Protocol;
 
 namespace LabPet.Client.Rendering;
 
@@ -29,7 +30,8 @@ internal sealed class SnowballFlightLayer : IDisposable
     }
 
     internal bool TryLaunch(Guid senderId, Guid eventId, Point startDip, Point targetDip,
-        double durationSeconds, double arcHeightDip)
+        double durationSeconds, double arcHeightDip,
+        ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
         _scene.Dispatcher.VerifyAccess();
         if (_disposed || senderId == Guid.Empty || eventId == Guid.Empty
@@ -37,7 +39,8 @@ internal sealed class SnowballFlightLayer : IDisposable
             || !Valid(startDip) || !Valid(targetDip)
             || !double.IsFinite(durationSeconds) || durationSeconds < 0.5 || durationSeconds > 0.9
             || !double.IsFinite(arcHeightDip) || arcHeightDip < 0 || arcHeightDip > 10000) return false;
-        var visual = new SnowballFlightVisual(startDip, targetDip, durationSeconds, arcHeightDip);
+        var visual = new SnowballFlightVisual(startDip, targetDip, durationSeconds, arcHeightDip,
+            projectileKind: projectileKind);
         _scene.Children.Add(visual);
         _flights.Add(eventId, new Flight(senderId, visual));
         _incomingCount++;
@@ -48,16 +51,27 @@ internal sealed class SnowballFlightLayer : IDisposable
         Func<Point, SnowballFlightPlacement?> place,
         Func<Point?>? resolveTarget, Action? onImpact, Func<Point, bool>? escaped,
         Func<(Point Destination, double Seconds)>? escapeWhenLost = null, Action? endTravel = null,
-        Guid senderId = default)
+        Guid senderId = default, ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
         _scene.Dispatcher.VerifyAccess();
         if (_disposed || eventId == Guid.Empty || _flights.ContainsKey(eventId)
             || (senderId != Guid.Empty && _witnessPhysicalCount >= 24)
             || !Valid(start) || !Valid(target)) return false;
-        var visual = new SnowballFlightVisual(start, target, duration, height, place, escaped);
+        var visual = new SnowballFlightVisual(start, target, duration, height, place, escaped, projectileKind);
         _flights.Add(eventId, new(senderId, visual, resolveTarget, onImpact, escapeWhenLost) { EndTravel = endTravel });
         if (senderId != Guid.Empty) _witnessPhysicalCount++;
         return true;
+    }
+
+    internal bool TryGetProjectileKind(Guid eventId, out ThrowProjectileKind projectileKind)
+    {
+        if (_flights.TryGetValue(eventId, out var flight))
+        {
+            projectileKind = flight.Visual.ProjectileKind;
+            return true;
+        }
+        projectileKind = ThrowProjectileKind.Snowball;
+        return false;
     }
 
     /// <summary>명중 이벤트를 한 번 반환한다. 호출자가 피격 반응과 발신자 시간표에 통지한다.</summary>
@@ -67,13 +81,14 @@ internal sealed class SnowballFlightLayer : IDisposable
         if (_disposed || _incomingCount == 0 || !double.IsFinite(deltaSeconds) || deltaSeconds <= 0)
             return Array.Empty<Guid>();
         List<Guid>? impacts = null;
+        var hasValidTarget = Valid(targetDip);
         foreach (var pair in _flights.ToArray())
         {
             var flight = pair.Value;
             var visual = flight.Visual;
             if (visual.IsPhysical) continue;
-            if (Valid(targetDip)) visual.TryRetarget(targetDip);
-            if (visual.Advance(deltaSeconds)) (impacts ??= []).Add(pair.Key);
+            if (hasValidTarget) visual.TryRetarget(targetDip);
+            if (visual.Advance(deltaSeconds, impactTargetDip: hasValidTarget ? targetDip : null)) (impacts ??= []).Add(pair.Key);
             if (visual.IsComplete) Remove(pair.Key);
         }
         return impacts is null ? Array.Empty<Guid>() : impacts;
@@ -89,16 +104,23 @@ internal sealed class SnowballFlightLayer : IDisposable
             if (!flight.Visual.IsPhysical) continue;
             try
             {
-                var target = flight.Visual.IsFlying && !flight.RedirectedOutside ? flight.ResolvePhysicalTarget?.Invoke() : null;
-                if (target is { } point && Valid(point))
+                var target = !flight.RedirectedOutside ? flight.ResolvePhysicalTarget?.Invoke() : null;
+                if (flight.Visual.IsFlying)
                 {
-                    flight.Visual.TrackPhysicalTarget(point);
+                    if (target is { } point && Valid(point))
+                    {
+                        flight.Visual.TrackPhysicalTarget(point);
+                    }
+                    else if (!flight.RedirectedOutside && flight.EscapeWhenLost is { } escape)
+                    {
+                        var (destination, duration) = escape();
+                        flight.Visual.RedirectOutside(destination, duration);
+                        flight.RedirectedOutside = true;
+                    }
                 }
-                else if (flight.Visual.IsFlying && !flight.RedirectedOutside && flight.EscapeWhenLost is { } escape)
+                else if (target is { } impactFollow && Valid(impactFollow))
                 {
-                    var (destination, duration) = escape();
-                    flight.Visual.RedirectOutside(destination, duration);
-                    flight.RedirectedOutside = true;
+                    flight.Visual.TrackImpactPhysical(impactFollow);
                 }
                 if (flight.Visual.Advance(seconds, target is { } valid && Valid(valid)))
                     flight.OnPhysicalImpact?.Invoke();

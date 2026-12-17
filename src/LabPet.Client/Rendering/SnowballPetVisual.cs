@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media.Media3D;
 using LabPet.Client.Views;
 using LabPet.Shared.Models;
+using LabPet.Shared.Protocol;
 
 namespace LabPet.Client.Rendering;
 
@@ -112,39 +113,40 @@ internal sealed class SnowballPetVisual : Grid, IDisposable
     }
 
     private Canvas? _heldLayer;
-    private System.Windows.Shapes.Ellipse? _heldSnowball;
+    private FrameworkElement? _heldProjectile;
+    private ThrowProjectileKind _heldProjectileKind = ThrowProjectileKind.Snowball;
     internal Point? HeldSnowballPosition { get; private set; }
 
-    /// <summary>관절 투영 좌표를 따라가는 경량 눈덩이. 창·타이머 없이 공용 루프에서 갱신한다.</summary>
-    internal void SetSnowballHeld(bool held)
+    /// <summary>관절 투영 좌표를 따라가는 경량 투사체. 창·타이머 없이 공용 루프에서 갱신한다.</summary>
+    internal void SetSnowballHeld(bool held, ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
         Dispatcher.VerifyAccess();
         HeldSnowballPosition = null;
         if (_disposed || !held || !TryGetHandDip(out var hand))
         {
-            if (_heldSnowball is not null) _heldSnowball.Visibility = Visibility.Collapsed;
+            if (_heldProjectile is not null) _heldProjectile.Visibility = Visibility.Collapsed;
             return;
         }
-        if (_heldSnowball is null)
+        var diameter = Math.Clamp(Width / 214 * 14, 4, 40);
+        if (_heldLayer is null)
         {
             _heldLayer = new Canvas { IsHitTestVisible = false, Focusable = false };
-            _heldSnowball = new System.Windows.Shapes.Ellipse
-            {
-                IsHitTestVisible = false,
-                Focusable = false,
-                Fill = new System.Windows.Media.RadialGradientBrush(
-                    System.Windows.Media.Colors.White, System.Windows.Media.Color.FromRgb(192, 219, 238)),
-                Stroke = System.Windows.Media.Brushes.White,
-                StrokeThickness = 0.6
-            };
-            _heldLayer.Children.Add(_heldSnowball);
             Children.Add(_heldLayer);
         }
-        var diameter = Math.Clamp(Width / 214 * 14, 4, 40);
-        _heldSnowball.Width = _heldSnowball.Height = diameter;
-        Canvas.SetLeft(_heldSnowball, hand.X - diameter / 2);
-        Canvas.SetTop(_heldSnowball, hand.Y - diameter / 2);
-        _heldSnowball.Visibility = Visibility.Visible;
+        if (_heldProjectile is null || _heldProjectileKind != projectileKind)
+        {
+            if (_heldProjectile is not null) _heldLayer.Children.Remove(_heldProjectile);
+            _heldProjectileKind = projectileKind;
+            _heldProjectile = ProjectileVisualFactory.CreateProjectileVisual(projectileKind, diameter, forFlight: false);
+            _heldLayer.Children.Add(_heldProjectile);
+        }
+        else
+        {
+            ProjectileVisualFactory.ResizeProjectileVisual(_heldProjectile, projectileKind, diameter);
+        }
+        Canvas.SetLeft(_heldProjectile, hand.X - _heldProjectile.Width / 2);
+        Canvas.SetTop(_heldProjectile, hand.Y - _heldProjectile.Height / 2);
+        _heldProjectile.Visibility = Visibility.Visible;
         HeldSnowballPosition = hand;
     }
 
@@ -163,7 +165,7 @@ internal sealed class SnowballPetVisual : Grid, IDisposable
         if (_disposed) return;
         SetSnowballHeld(false);
         _heldLayer?.Children.Clear();
-        _heldSnowball = null;
+        _heldProjectile = null;
         _heldLayer = null;
         _disposed = true;
         Animator.CancelSnowballInteraction();

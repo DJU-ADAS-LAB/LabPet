@@ -575,12 +575,14 @@ public sealed class GameUiUxAndInviteTests : IAsyncLifetime
                 var quickButton = Assert.Single(Descendants<Button>(popup.Child),
                     button => AutomationName(button) == "눈던지기");
                 var card = Assert.IsType<Border>(pet.FindName("FriendOverlayCard"));
-                Assert.InRange(card.ActualWidth, 1, 262);
+                Assert.InRange(card.ActualWidth, 1, 288);
                 Assert.InRange(card.ActualHeight, 1, 122);
                 var collapsedSize = card.RenderSize;
                 var actions = Descendants<Button>(popup.Child)
                     .Where(button => button.Width == 26 && button.Height == 24).ToArray();
-                Assert.Equal(5, actions.Length);
+                Assert.Equal(6, actions.Length);
+                Assert.Equal("눈던지기", AutomationName(actions[2]));
+                Assert.Equal("달걀 던지기", AutomationName(actions[3]));
                 Assert.All(actions, button => Assert.True(button.IsVisible));
                 Assert.All(actions, button => Assert.NotNull(button.Command));
                 Assert.All(actions, button => Assert.InRange(button.FontSize, 14, 16));
@@ -649,6 +651,12 @@ public sealed class GameUiUxAndInviteTests : IAsyncLifetime
                 var dismissPoint = dismiss.TranslatePoint(new Point(), visit);
                 var greetPoint = greetButton.TranslatePoint(new Point(), visit);
                 var snowPoint = overlayButton.TranslatePoint(new Point(), visit);
+                var eggOverlayButton = Assert.Single(Descendants<Button>(visit), button => AutomationName(button) == "달걀 던지기");
+                var eggPoint = eggOverlayButton.TranslatePoint(new Point(), visit);
+                Assert.Equal(dismiss.Width, eggOverlayButton.Width);
+                Assert.Equal(dismiss.Height, eggOverlayButton.Height);
+                Assert.True(eggPoint.X + eggOverlayButton.Width < snowPoint.X);
+                Assert.InRange(Math.Abs(eggPoint.Y - snowPoint.Y), 0, 0.01);
                 Assert.InRange(Math.Abs(dismissPoint.X - greetPoint.X), 0, 0.01);
                 Assert.InRange(Math.Abs(greetPoint.X - snowPoint.X), 0, 0.01);
                 Assert.True(greetPoint.Y >= dismissPoint.Y + dismiss.Height);

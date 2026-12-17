@@ -76,18 +76,34 @@ public interface ISocialTransport : IAsyncDisposable
         => new(await SendQuickReactionAsync(friend, reactionId, cancellationToken).ConfigureAwait(false));
 
     SnowballPeerStatus GetSnowballPeerStatus(string petId) => SnowballPeerStatus.Unsupported;
+    SnowballPeerStatus GetProjectilePeerStatus(string petId, ThrowProjectileKind projectileKind)
+        => projectileKind == ThrowProjectileKind.Snowball ? GetSnowballPeerStatus(petId) : SnowballPeerStatus.Unsupported;
     Task<bool> SendSnowballAsync(FriendEntry friend, Guid eventId, CancellationToken cancellationToken = default)
         => Task.FromResult(false);
     async Task<TransportSendResult> SendSnowballDetailedAsync(FriendEntry friend, Guid eventId, CancellationToken cancellationToken = default)
         => new(await SendSnowballAsync(friend, eventId, cancellationToken).ConfigureAwait(false));
+    Task<TransportSendResult> SendProjectileDetailedAsync(
+        FriendEntry friend,
+        Guid eventId,
+        ThrowProjectileKind projectileKind,
+        CancellationToken cancellationToken = default)
+        => projectileKind == ThrowProjectileKind.Snowball
+            ? SendSnowballDetailedAsync(friend, eventId, cancellationToken)
+            : Task.FromResult(TransportSendResult.Fail());
 
     /// <summary>현재 바탕화면에 데려온 방문 펫 목록을 전송 계층에 동기화한다(2명 미만이면 관전 해제).</summary>
     Task UpdateSnowballWatchTargetsAsync(IReadOnlyCollection<string> visitorPetIds, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
 
-    /// <summary>1:1 눈덩이 전송 성공 후 관전 중인 공통 친구들에게 경량 관전 알림을 전파한다.</summary>
+    /// <summary>1:1 투척 전송 성공 후 관전 중인 공통 친구들에게 경량 관전 알림을 전파한다.</summary>
     Task NotifySnowballWitnessAsync(FriendEntry targetFriend, Guid eventId, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
+    Task NotifySnowballWitnessAsync(
+        FriendEntry targetFriend,
+        Guid eventId,
+        ThrowProjectileKind projectileKind,
+        CancellationToken cancellationToken = default)
+        => NotifySnowballWitnessAsync(targetFriend, eventId, cancellationToken);
 
     Task<bool> SendPetInteractionAsync(FriendEntry friend, string interactionType, CancellationToken cancellationToken = default);
     async Task<TransportSendResult> SendPetInteractionDetailedAsync(FriendEntry friend, string interactionType, CancellationToken cancellationToken = default)
@@ -193,23 +209,30 @@ public sealed class PetInteractionReceivedEventArgs(string senderPetId, string i
 
 public enum SnowballPeerStatus { Offline, Unsupported, Available }
 
-public sealed class SnowballReceivedEventArgs(string senderPetId, Guid eventId, DateTimeOffset timestampUtc) : EventArgs
+public sealed class SnowballReceivedEventArgs(
+    string senderPetId,
+    Guid eventId,
+    DateTimeOffset timestampUtc,
+    ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball) : EventArgs
 {
     public string SenderPetId { get; } = senderPetId;
     public Guid EventId { get; } = eventId;
     public DateTimeOffset TimestampUtc { get; } = timestampUtc;
+    public ThrowProjectileKind ProjectileKind { get; } = projectileKind;
 }
 
 public sealed class SnowballWitnessReceivedEventArgs(
     string senderPetId,
     string targetPetId,
     Guid eventId,
-    DateTimeOffset timestampUtc) : EventArgs
+    DateTimeOffset timestampUtc,
+    ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball) : EventArgs
 {
     public string SenderPetId { get; } = senderPetId;
     public string TargetPetId { get; } = targetPetId;
     public Guid EventId { get; } = eventId;
     public DateTimeOffset TimestampUtc { get; } = timestampUtc;
+    public ThrowProjectileKind ProjectileKind { get; } = projectileKind;
 }
 
 public sealed class MusicFrameReceivedEventArgs(string hostPetId, MusicFrameData frame) : EventArgs

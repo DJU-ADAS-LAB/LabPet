@@ -127,29 +127,91 @@ public sealed class QuickReactionPayload
     public string ReactionId { get; set; } = string.Empty;
 }
 
+/// <summary>친구에게 던지는 투사체 종류.</summary>
+public enum ThrowProjectileKind
+{
+    Snowball = 0,
+    Egg = 1
+}
+
 public sealed class PetInteractionPayload
 {
     public const string PetType = "pet";
     public const string SnowballType = "snowball";
+    public const string EggType = "egg";
     public const string SnowballWitnessType = "snowball_witness";
     private static readonly Version FirstSnowballVersion = new(0, 3, 13);
     private static readonly Version FirstSnowballWitnessVersion = new(0, 3, 29);
+    private static readonly Version FirstEggVersion = new(0, 3, 29);
 
     public static bool SupportsSnowball(string appVersion) =>
         Version.TryParse(appVersion, out var version) && version >= FirstSnowballVersion;
 
+    public static bool SupportsEgg(string appVersion) =>
+        Version.TryParse(appVersion, out var version) && version >= FirstEggVersion;
+
+    public static bool SupportsProjectile(string appVersion, ThrowProjectileKind kind) => kind switch
+    {
+        ThrowProjectileKind.Snowball => SupportsSnowball(appVersion),
+        ThrowProjectileKind.Egg => SupportsEgg(appVersion),
+        _ => false
+    };
+
     public static bool SupportsSnowballWitness(string appVersion) =>
         Version.TryParse(appVersion, out var version) && version >= FirstSnowballWitnessVersion;
 
+    public static string ToInteractionType(ThrowProjectileKind kind) =>
+        kind == ThrowProjectileKind.Egg ? EggType : SnowballType;
+
+    public static bool TryParseProjectileKind(string? interactionType, out ThrowProjectileKind kind)
+    {
+        if (string.Equals(interactionType, SnowballType, StringComparison.Ordinal))
+        {
+            kind = ThrowProjectileKind.Snowball;
+            return true;
+        }
+
+        if (string.Equals(interactionType, EggType, StringComparison.Ordinal))
+        {
+            kind = ThrowProjectileKind.Egg;
+            return true;
+        }
+
+        kind = ThrowProjectileKind.Snowball;
+        return false;
+    }
+
+    public static bool TryParseWitnessProjectileKind(string? projectileType, out ThrowProjectileKind kind)
+    {
+        if (string.IsNullOrEmpty(projectileType) || string.Equals(projectileType, SnowballType, StringComparison.Ordinal))
+        {
+            kind = ThrowProjectileKind.Snowball;
+            return true;
+        }
+
+        if (string.Equals(projectileType, EggType, StringComparison.Ordinal))
+        {
+            kind = ThrowProjectileKind.Egg;
+            return true;
+        }
+
+        kind = ThrowProjectileKind.Snowball;
+        return false;
+    }
+
     public string InteractionType { get; set; } = PetType;
 
-    /// <summary>눈던지기의 논리 이벤트 ID. 재전송 및 LAN/GCP 경로 전환 시 같은 값을 유지한다.</summary>
+    /// <summary>투척 이벤트의 논리 ID. 재전송 및 LAN/GCP 경로 전환 시 같은 값을 유지한다.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? EventId { get; set; }
 
-    /// <summary>방문 펫 간 눈덩이 관전 알림(<see cref="SnowballWitnessType"/>)의 실제 대상 PetId.</summary>
+    /// <summary>방문 펫 간 투척 관전 알림(<see cref="SnowballWitnessType"/>)의 실제 대상 PetId.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? TargetPetId { get; set; }
+
+    /// <summary>방문 펫 간 관전 알림의 투사체 종류("snowball" | "egg"). 생략 시 눈덩이로 해석한다.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProjectileType { get; set; }
 }
 
 public sealed class MusicFollowPayload

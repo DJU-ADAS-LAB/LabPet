@@ -310,9 +310,12 @@ public sealed class HybridTransportRouter : ISocialTransport
         => SendRoutedDetailedAsync(friend, t => t.SendQuickReactionDetailedAsync(friend, reactionId, cancellationToken));
 
     public SnowballPeerStatus GetSnowballPeerStatus(string petId)
+        => GetProjectilePeerStatus(petId, ThrowProjectileKind.Snowball);
+
+    public SnowballPeerStatus GetProjectilePeerStatus(string petId, ThrowProjectileKind projectileKind)
     {
-        var lan = _lan.GetSnowballPeerStatus(petId);
-        var gcp = _gcp.GetSnowballPeerStatus(petId);
+        var lan = _lan.GetProjectilePeerStatus(petId, projectileKind);
+        var gcp = _gcp.GetProjectilePeerStatus(petId, projectileKind);
         if (lan == SnowballPeerStatus.Available || gcp == SnowballPeerStatus.Available)
             return SnowballPeerStatus.Available;
         return lan == SnowballPeerStatus.Unsupported || gcp == SnowballPeerStatus.Unsupported
@@ -323,7 +326,14 @@ public sealed class HybridTransportRouter : ISocialTransport
         => (await SendSnowballDetailedAsync(friend, eventId, cancellationToken).ConfigureAwait(false)).Succeeded;
 
     public Task<TransportSendResult> SendSnowballDetailedAsync(FriendEntry friend, Guid eventId, CancellationToken cancellationToken = default)
-        => SendRoutedDetailedAsync(friend, transport => transport.SendSnowballDetailedAsync(friend, eventId, cancellationToken));
+        => SendProjectileDetailedAsync(friend, eventId, ThrowProjectileKind.Snowball, cancellationToken);
+
+    public Task<TransportSendResult> SendProjectileDetailedAsync(
+        FriendEntry friend,
+        Guid eventId,
+        ThrowProjectileKind projectileKind,
+        CancellationToken cancellationToken = default)
+        => SendRoutedDetailedAsync(friend, transport => transport.SendProjectileDetailedAsync(friend, eventId, projectileKind, cancellationToken));
 
     public Task UpdateSnowballWatchTargetsAsync(IReadOnlyCollection<string> visitorPetIds, CancellationToken cancellationToken = default)
         => Task.WhenAll(
@@ -331,9 +341,16 @@ public sealed class HybridTransportRouter : ISocialTransport
             SafeRunAsync(() => _gcp.UpdateSnowballWatchTargetsAsync(visitorPetIds, cancellationToken)));
 
     public Task NotifySnowballWitnessAsync(FriendEntry targetFriend, Guid eventId, CancellationToken cancellationToken = default)
+        => NotifySnowballWitnessAsync(targetFriend, eventId, ThrowProjectileKind.Snowball, cancellationToken);
+
+    public Task NotifySnowballWitnessAsync(
+        FriendEntry targetFriend,
+        Guid eventId,
+        ThrowProjectileKind projectileKind,
+        CancellationToken cancellationToken = default)
         => Task.WhenAll(
-            SafeRunAsync(() => _lan.NotifySnowballWitnessAsync(targetFriend, eventId, cancellationToken)),
-            SafeRunAsync(() => _gcp.NotifySnowballWitnessAsync(targetFriend, eventId, cancellationToken)));
+            SafeRunAsync(() => _lan.NotifySnowballWitnessAsync(targetFriend, eventId, projectileKind, cancellationToken)),
+            SafeRunAsync(() => _gcp.NotifySnowballWitnessAsync(targetFriend, eventId, projectileKind, cancellationToken)));
 
     private static async Task SafeRunAsync(Func<Task> action)
     {

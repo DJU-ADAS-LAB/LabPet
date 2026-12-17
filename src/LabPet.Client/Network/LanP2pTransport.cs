@@ -464,11 +464,14 @@ public sealed partial class LanP2pTransport : ISocialTransport
     }
 
     public SnowballPeerStatus GetSnowballPeerStatus(string petId)
+        => GetProjectilePeerStatus(petId, ThrowProjectileKind.Snowball);
+
+    public SnowballPeerStatus GetProjectilePeerStatus(string petId, ThrowProjectileKind projectileKind)
     {
         var peer = GetDiscoveredPeers().FirstOrDefault(p =>
             string.Equals(p.PetId, petId, StringComparison.OrdinalIgnoreCase));
         if (peer is null) return SnowballPeerStatus.Offline;
-        return !peer.RequiresUpdate && PetInteractionPayload.SupportsSnowball(peer.AppVersion)
+        return !peer.RequiresUpdate && PetInteractionPayload.SupportsProjectile(peer.AppVersion, projectileKind)
             ? SnowballPeerStatus.Available : SnowballPeerStatus.Unsupported;
     }
 
@@ -476,16 +479,27 @@ public sealed partial class LanP2pTransport : ISocialTransport
         => (await SendSnowballDetailedAsync(friend, eventId, cancellationToken).ConfigureAwait(false)).Succeeded;
 
     public Task<TransportSendResult> SendSnowballDetailedAsync(FriendEntry friend, Guid eventId, CancellationToken cancellationToken = default)
+        => SendProjectileDetailedAsync(friend, eventId, ThrowProjectileKind.Snowball, cancellationToken);
+
+    public Task<TransportSendResult> SendProjectileDetailedAsync(
+        FriendEntry friend,
+        Guid eventId,
+        ThrowProjectileKind projectileKind,
+        CancellationToken cancellationToken = default)
     {
         if (_localPresence.IsFocusing)
         {
             return Task.FromResult(TransportSendResult.Fail(FriendOperationErrorCodes.PomodoroFocusBlocked));
         }
 
-        if (eventId == Guid.Empty || GetSnowballPeerStatus(friend.PetId) != SnowballPeerStatus.Available)
+        if (eventId == Guid.Empty || GetProjectilePeerStatus(friend.PetId, projectileKind) != SnowballPeerStatus.Available)
             return Task.FromResult(TransportSendResult.Fail());
         return SendFriendControlPacketDetailedAsync(friend, PacketType.PetInteraction,
-            new PetInteractionPayload { InteractionType = PetInteractionPayload.SnowballType, EventId = eventId.ToString("N") },
+            new PetInteractionPayload
+            {
+                InteractionType = PetInteractionPayload.ToInteractionType(projectileKind),
+                EventId = eventId.ToString("N")
+            },
             cancellationToken);
     }
 
@@ -553,9 +567,16 @@ public sealed partial class LanP2pTransport : ISocialTransport
         }
     }
 
+    public Task NotifySnowballWitnessAsync(
+        FriendEntry targetFriend,
+        Guid eventId,
+        CancellationToken cancellationToken = default)
+        => NotifySnowballWitnessAsync(targetFriend, eventId, ThrowProjectileKind.Snowball, cancellationToken);
+
     public async Task NotifySnowballWitnessAsync(
         FriendEntry targetFriend,
         Guid eventId,
+        ThrowProjectileKind projectileKind,
         CancellationToken cancellationToken = default)
     {
         if (!IsRunning || _localPresence.IsFocusing || targetFriend is null
@@ -592,7 +613,8 @@ public sealed partial class LanP2pTransport : ISocialTransport
             {
                 InteractionType = PetInteractionPayload.SnowballWitnessType,
                 EventId = eventId.ToString("N"),
-                TargetPetId = targetNormalized
+                TargetPetId = targetNormalized,
+                ProjectileType = projectileKind == ThrowProjectileKind.Egg ? PetInteractionPayload.EggType : null
             };
             tasks.Add(SendSnowballWitnessQuietAsync(watcherFriend, ip, port, payload, cancellationToken));
         }

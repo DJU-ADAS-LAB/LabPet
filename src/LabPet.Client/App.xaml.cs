@@ -226,11 +226,13 @@ public partial class App : Application
         };
     }
 
-    internal bool TryReceiveSnowball(Guid senderPetId, Guid eventId, LabPet.Shared.Models.PetAppearance appearance)
-        => _snowballScene?.TryReceive(senderPetId, eventId, appearance) == true;
+    internal bool TryReceiveSnowball(Guid senderPetId, Guid eventId, LabPet.Shared.Models.PetAppearance appearance,
+        LabPet.Shared.Protocol.ThrowProjectileKind projectileKind = LabPet.Shared.Protocol.ThrowProjectileKind.Snowball)
+        => _snowballScene?.TryReceive(senderPetId, eventId, appearance, projectileKind) == true;
 
-    internal bool TryReceiveWitnessSnowball(Guid senderPetId, Guid targetPetId, Guid eventId)
-        => _snowballScene?.TryReceiveWitness(senderPetId, targetPetId, eventId) == true;
+    internal bool TryReceiveWitnessSnowball(Guid senderPetId, Guid targetPetId, Guid eventId,
+        LabPet.Shared.Protocol.ThrowProjectileKind projectileKind = LabPet.Shared.Protocol.ThrowProjectileKind.Snowball)
+        => _snowballScene?.TryReceiveWitness(senderPetId, targetPetId, eventId, projectileKind) == true;
 
     private void OnGrowthRecoveryEntered(object? sender, LabPet.Shared.Models.PetProfile profile)
     {
@@ -253,7 +255,7 @@ public partial class App : Application
         var friend = social.Friends.FirstOrDefault(f => string.Equals(f.PetId, e.SenderPetId, StringComparison.OrdinalIgnoreCase));
         if (friend is null) return;
         var peer = social.DiscoveredPeers.FirstOrDefault(p => string.Equals(p.PetId, e.SenderPetId, StringComparison.OrdinalIgnoreCase));
-        TryReceiveSnowball(petId, e.EventId, peer?.Appearance ?? friend.CachedAppearance);
+        TryReceiveSnowball(petId, e.EventId, peer?.Appearance ?? friend.CachedAppearance, e.ProjectileKind);
     }
 
     private void OnSnowballWitnessReceived(object? sender, SnowballWitnessReceivedEventArgs e)
@@ -265,7 +267,7 @@ public partial class App : Application
             return;
         }
 
-        TryReceiveWitnessSnowball(senderId, targetId, e.EventId);
+        TryReceiveWitnessSnowball(senderId, targetId, e.EventId, e.ProjectileKind);
     }
 
     private void OnVisitorSnowballWitnessEnabledChanged(object? sender, bool enabled)

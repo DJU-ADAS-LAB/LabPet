@@ -1,9 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Shapes;
 using LabPet.Client.Interop;
 using LabPet.Client.Views;
+using LabPet.Shared.Protocol;
 
 namespace LabPet.Client.Rendering;
 
@@ -16,7 +16,8 @@ internal sealed class SnowballOutgoingActor(
 {
     private SnowballOutgoingTimeline _timeline = new(queue);
     private readonly Dictionary<Guid, double> _offscreenDirections = [];
-    private Ellipse? _held;
+    private FrameworkElement? _held;
+    private ThrowProjectileKind _heldKind = ThrowProjectileKind.Snowball;
     private SnowballTemporaryActor? _preparingTarget;
     internal bool HasWork => _timeline.HasWork;
 
@@ -129,11 +130,12 @@ internal sealed class SnowballOutgoingActor(
 
             try
             {
+                var projectileKind = request.ProjectileKind;
                 if (!primary.Flights.TryLaunchPhysical(request.EventId, hand, target, 0.6, height,
                     point => place(point, enteredEscapeMonitor ? clipMonitor : null),
-                    live is not null ? FollowTarget : null, () => live?.TriggerSnowballHit(), HasEscaped,
-                    live is not null ? Escape : null, EndTravel))
-                    throw new InvalidOperationException("등록한 눈덩이를 발사할 수 없습니다.");
+                    live is not null ? FollowTarget : null, () => live?.TriggerProjectileHit(projectileKind), HasEscaped,
+                    live is not null ? Escape : null, EndTravel, projectileKind: projectileKind))
+                    throw new InvalidOperationException("등록한 투사체를 발사할 수 없습니다.");
             }
             catch
             {
@@ -145,7 +147,7 @@ internal sealed class SnowballOutgoingActor(
         _timeline.Advance(seconds, blocked, Aim, (direction, pose, laugh, step) =>
         {
             pet.AdvanceOutgoingSnowballPose(direction, pose, laugh, step);
-            SetHeld(!blocked && _timeline.IsPreparing);
+            SetHeld(!blocked && _timeline.IsPreparing, _timeline.ActiveProjectileKind);
         }, Launch, deferLaugh: pet.IsReactingToSnowball);
 
         if (!_timeline.HasWork)
@@ -156,7 +158,7 @@ internal sealed class SnowballOutgoingActor(
         }
     }
 
-    private void SetHeld(bool visible)
+    private void SetHeld(bool visible, ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
         if (!visible || !pet.TryGetSnowballHandPhysical(out var hand)
             || !primary.TryScreenPhysicalToSceneDip(hand, out var local))
@@ -164,13 +166,15 @@ internal sealed class SnowballOutgoingActor(
             if (_held is not null) _held.Visibility = Visibility.Collapsed;
             return;
         }
-        if (_held is null)
+        if (_held is null || _heldKind != projectileKind)
         {
-            _held = new Ellipse { Width = 14, Height = 14, Fill = Brushes.Snow, IsHitTestVisible = false };
+            if (_held is not null) primary.Scene.Children.Remove(_held);
+            _heldKind = projectileKind;
+            _held = ProjectileVisualFactory.CreateProjectileVisual(projectileKind, baseDiameterDip: 14, forFlight: false);
             primary.Scene.Children.Add(_held);
         }
-        Canvas.SetLeft(_held, local.X - 7);
-        Canvas.SetTop(_held, local.Y - 7);
+        Canvas.SetLeft(_held, local.X - _held.Width / 2);
+        Canvas.SetTop(_held, local.Y - _held.Height / 2);
         _held.Visibility = Visibility.Visible;
     }
 

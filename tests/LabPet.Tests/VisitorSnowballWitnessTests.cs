@@ -474,7 +474,7 @@ public sealed class VisitorSnowballWitnessTests
                     var hitsOnC = 0;
                     var hitsOnB = 0;
                     using var controller = new SnowballSceneController(overlay);
-                    controller.AttachWitnessSupport(FindVisitor, Place, (senderId, targetId, eventId, hand, onDone) =>
+                    controller.AttachWitnessSupport(FindVisitor, Place, (senderId, targetId, eventId, hand, projectileKind, onDone) =>
                     {
                         var targetWin = FindVisitor(targetId);
                         if (targetWin is not { IsAvailableForMessages: true } || !targetWin.TryGetSnowballTargetPhysical(out var targetPt))
@@ -495,12 +495,13 @@ public sealed class VisitorSnowballWitnessTests
                             {
                                 if (targetId == idC) hitsOnC++;
                                 else if (targetId == idB) hitsOnB++;
-                                targetWin.TriggerSnowballHit();
+                                targetWin.TriggerProjectileHit(projectileKind);
                             },
                             escaped: _ => false,
                             escapeWhenLost: () => (new Point(monitor.Right + 50, targetPt.Y), 0.2),
                             endTravel: onDone,
-                            senderId: senderId);
+                            senderId: senderId,
+                            projectileKind: projectileKind);
                         if (!launched) onDone();
                     });
 

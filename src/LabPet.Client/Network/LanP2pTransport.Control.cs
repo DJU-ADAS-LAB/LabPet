@@ -458,7 +458,8 @@ public sealed partial class LanP2pTransport
 
                     if (!Guid.TryParseExact(p.EventId, "N", out var witnessEventId) || witnessEventId == Guid.Empty
                         || !Guid.TryParse(p.TargetPetId, out var targetGuid) || targetGuid == Guid.Empty
-                        || !PetInteractionPayload.SupportsSnowballWitness(header.AppVersion))
+                        || !PetInteractionPayload.SupportsSnowballWitness(header.AppVersion)
+                        || !PetInteractionPayload.TryParseWitnessProjectileKind(p.ProjectileType, out var witnessKind))
                     {
                         return RejectAck(header.MessageId, "INVALID_INTERACTION");
                     }
@@ -471,7 +472,7 @@ public sealed partial class LanP2pTransport
                     {
                         SnowballWitnessReceived?.Invoke(
                             this,
-                            new SnowballWitnessReceivedEventArgs(header.SenderPetId, normalizedTarget, witnessEventId, header.TimestampUtc));
+                            new SnowballWitnessReceivedEventArgs(header.SenderPetId, normalizedTarget, witnessEventId, header.TimestampUtc, witnessKind));
                     }
 
                     break;
@@ -493,12 +494,12 @@ public sealed partial class LanP2pTransport
                     break;
                 }
 
-                if (p?.InteractionType != PetInteractionPayload.SnowballType
-                    || !Guid.TryParseExact(p.EventId, "N", out var eventId) || eventId == Guid.Empty
-                    || !PetInteractionPayload.SupportsSnowball(header.AppVersion))
+                if (!PetInteractionPayload.TryParseProjectileKind(p?.InteractionType, out var projectileKind)
+                    || !Guid.TryParseExact(p?.EventId, "N", out var eventId) || eventId == Guid.Empty
+                    || !PetInteractionPayload.SupportsProjectile(header.AppVersion, projectileKind))
                     return RejectAck(header.MessageId, "INVALID_INTERACTION");
 
-                SnowballReceived?.Invoke(this, new SnowballReceivedEventArgs(header.SenderPetId, eventId, header.TimestampUtc));
+                SnowballReceived?.Invoke(this, new SnowballReceivedEventArgs(header.SenderPetId, eventId, header.TimestampUtc, projectileKind));
                 break;
             }
 

@@ -533,4 +533,54 @@
         </Setter>
     </Style>
 
+    <!-- WPF 흑백 이모지(🥚 -> 빈 타원/숫자 0처럼 보임) 대신 선명한 벡터 달걀 아이콘을 표시하되 1초/! 상태 텍스트는 그대로 유지한다. -->
+    <DataTemplate x:Key="EggActionIconContentTemplate">
+        <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Viewbox x:Name="EggVectorIcon"
+                     Width="13"
+                     Height="15"
+                     Stretch="Uniform"
+                     Visibility="Collapsed"
+                     RenderTransformOrigin="0.5,0.5">
+                <Viewbox.RenderTransform>
+                    <RotateTransform Angle="-10" />
+                </Viewbox.RenderTransform>
+                <Canvas Width="16" Height="20">
+                    <Path Data="M 8,1 C 12.2,1 15,7.6 14.8,12.6 C 14.6,16.9 11.8,19 8,19 C 4.2,19 1.4,16.9 1.2,12.6 C 1,7.6 3.8,1 8,1 Z"
+                          Stroke="#FFA37248"
+                          StrokeThickness="1.35"
+                          StrokeLineJoin="Round">
+                        <Path.Fill>
+                            <RadialGradientBrush GradientOrigin="0.34,0.28" Center="0.42,0.36" RadiusX="0.72" RadiusY="0.72">
+                                <GradientStop Color="#FFFFFDF7" Offset="0.0" />
+                                <GradientStop Color="#FFF8DFBE" Offset="0.52" />
+                                <GradientStop Color="#FFDFB382" Offset="1.0" />
+                            </RadialGradientBrush>
+                        </Path.Fill>
+                    </Path>
+                    <Ellipse Width="3.5"
+                             Height="5.8"
+                             Canvas.Left="4.0"
+                             Canvas.Top="4.1"
+                             Fill="#CCFFFFFF"
+                             RenderTransformOrigin="0.5,0.5">
+                        <Ellipse.RenderTransform>
+                            <RotateTransform Angle="-22" />
+                        </Ellipse.RenderTransform>
+                    </Ellipse>
+                </Canvas>
+            </Viewbox>
+            <TextBlock x:Name="EggStateText"
+                       Text="{Binding}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding}" Value="🥚">
+                <Setter TargetName="EggVectorIcon" Property="Visibility" Value="Visible" />
+                <Setter TargetName="EggStateText" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
 </ResourceDictionary>

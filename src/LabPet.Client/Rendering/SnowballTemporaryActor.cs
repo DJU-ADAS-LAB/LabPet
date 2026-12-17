@@ -1,6 +1,7 @@
 using System.Windows;
 using LabPet.Client.Interop;
 using LabPet.Client.Views;
+using LabPet.Shared.Protocol;
 
 namespace LabPet.Client.Rendering;
 
@@ -10,7 +11,9 @@ internal interface ISnowballActor : IDisposable
     SnowballOverlayWindow Overlay { get; }
     SnowballActorPhase Phase { get; }
     Rect OccupiedBounds { get; }
+    ThrowProjectileKind CurrentProjectileKind => ThrowProjectileKind.Snowball;
     bool TryEnqueue(Guid eventId);
+    bool TryEnqueue(Guid eventId, ThrowProjectileKind projectileKind) => TryEnqueue(eventId);
     void NotifyImpact(Guid eventId);
     void Advance(double seconds, double lookX, double lookY, Action<Guid, Point> launch);
 }
@@ -19,6 +22,7 @@ internal interface ISnowballTarget
 {
     bool TryGetSnowballTargetPhysical(out Point target);
     void TriggerSnowballHit();
+    void TriggerProjectileHit(ThrowProjectileKind projectileKind) => TriggerSnowballHit();
 }
 
 /// <summary>임시 리그, 진입 위치, 투척 시간표를 연결한다.</summary>
@@ -35,6 +39,7 @@ internal sealed class SnowballTemporaryActor : ISnowballActor, ISnowballTarget
     public SnowballOverlayWindow Overlay => _overlay;
     public SnowballActorPhase Phase => _timeline.Phase;
     public Rect OccupiedBounds => _spawn.VisibleBounds;
+    public ThrowProjectileKind CurrentProjectileKind => _timeline.CurrentProjectileKind;
 
     public bool TryGetSnowballTargetPhysical(out Point target)
     {
@@ -44,16 +49,19 @@ internal sealed class SnowballTemporaryActor : ISnowballActor, ISnowballTarget
         return _visual.TryGetVisibleBodyPhysical(_monitor, out target);
     }
 
-    public void TriggerSnowballHit()
+    public void TriggerSnowballHit() => TriggerProjectileHit(ThrowProjectileKind.Snowball);
+
+    public void TriggerProjectileHit(ThrowProjectileKind projectileKind)
     {
-        if (!_disposed) _visual.Animator.TriggerSnowballHit();
+        if (!_disposed) _visual.Animator.TriggerProjectileHit(projectileKind);
     }
 
     internal void HoldForCountershot() { if (!_disposed) _countershots++; }
     internal void ReleaseCountershot() { if (_countershots > 0) _countershots--; }
 
     internal SnowballTemporaryActor(SnowballOverlayWindow overlay, SnowballPetVisual visual,
-        SnowballSpawnGeometry spawn, Guid firstEventId)
+        SnowballSpawnGeometry spawn, Guid firstEventId,
+        ThrowProjectileKind firstProjectileKind = ThrowProjectileKind.Snowball)
     {
         ArgumentNullException.ThrowIfNull(overlay);
         ArgumentNullException.ThrowIfNull(visual);
@@ -62,7 +70,7 @@ internal sealed class SnowballTemporaryActor : ISnowballActor, ISnowballTarget
         if (visual.Parent is not null || spawn.VisibleBounds.IsEmpty
             || spawn.VisibleBounds.Width <= 0 || spawn.VisibleBounds.Height <= 0)
             throw new ArgumentException("An unattached visual and valid spawn are required.");
-        _timeline = new SnowballActorTimeline(firstEventId, false);
+        _timeline = new SnowballActorTimeline(firstEventId, false, firstTargetPetId: null, firstProjectileKind);
         _overlay = overlay;
         _visual = visual;
         _spawn = spawn;
@@ -74,10 +82,12 @@ internal sealed class SnowballTemporaryActor : ISnowballActor, ISnowballTarget
         }
     }
 
-    public bool TryEnqueue(Guid eventId)
+    public bool TryEnqueue(Guid eventId) => TryEnqueue(eventId, ThrowProjectileKind.Snowball);
+
+    public bool TryEnqueue(Guid eventId, ThrowProjectileKind projectileKind)
     {
         _overlay.Dispatcher.VerifyAccess();
-        return !_disposed && _timeline.TryEnqueue(eventId);
+        return !_disposed && _timeline.TryEnqueue(eventId, targetPetId: null, projectileKind);
     }
 
     public void NotifyImpact(Guid eventId)
@@ -110,7 +120,8 @@ internal sealed class SnowballTemporaryActor : ISnowballActor, ISnowballTarget
                 throw new InvalidOperationException("Cannot place the active snowball actor.");
             _overlay.UpdateLayout();
             _visual.SetSnowballHeld(phase == SnowballActorPhase.Throwing
-                && _timeline.ThrowElapsed < SnowballThrowPose.ReleaseSeconds);
+                && _timeline.ThrowElapsed < SnowballThrowPose.ReleaseSeconds,
+                _timeline.CurrentProjectileKind);
         }, () => _countershots > 0 && TryGetSnowballTargetPhysical(out _));
         if (_timeline.Phase == SnowballActorPhase.Complete) Dispose();
     }

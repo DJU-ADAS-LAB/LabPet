@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using LabPet.Client.Interop;
+using LabPet.Shared.Protocol;
 
 namespace LabPet.Client.Views;
 
@@ -64,7 +65,8 @@ internal sealed class SnowballOverlayWindow : Window, IDisposable
 
     /// <summary>손·대상의 물리 픽셀 좌표와 궤적 높이를 같은 장면의 DIP로 변환한다.</summary>
     internal bool TryLaunchPhysical(Guid senderId, Guid eventId, Point handPhysical,
-        Point targetPhysical, double durationSeconds, double arcHeightPhysical)
+        Point targetPhysical, double durationSeconds, double arcHeightPhysical,
+        ThrowProjectileKind projectileKind = ThrowProjectileKind.Snowball)
     {
         Dispatcher.VerifyAccess();
         if (!double.IsFinite(arcHeightPhysical) || arcHeightPhysical < 0
@@ -73,7 +75,7 @@ internal sealed class SnowballOverlayWindow : Window, IDisposable
             || !TryScreenPhysicalToSceneDip(
                 new Point(handPhysical.X, handPhysical.Y - arcHeightPhysical), out var arcDip)) return false;
         var heightDip = Math.Abs(handDip.Y - arcDip.Y);
-        return Flights.TryLaunch(senderId, eventId, handDip, targetDip, durationSeconds, heightDip);
+        return Flights.TryLaunch(senderId, eventId, handDip, targetDip, durationSeconds, heightDip, projectileKind);
     }
 
     /// <summary>이동한 대상의 물리 픽셀 좌표를 변환하고 실제 명중 이벤트를 반환한다.</summary>
