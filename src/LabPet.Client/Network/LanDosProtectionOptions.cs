@@ -37,6 +37,9 @@ public sealed class LanDosProtectionOptions
     public int FriendRequestGlobalPerMinute { get; set; } = 20;
     public int MessagePerSenderPer10Seconds { get; set; } = 12;
     public int InteractionPerSenderPer10Seconds { get; set; } = 8;
+    public int SnowballWitnessPerSenderPer10Seconds { get; set; } = 12;
+    public int MaxSnowballWatchTokensPerPeer { get; set; } = 12;
+    public int MaxSnowballWitnessFanout { get; set; } = 8;
     public int GameEventPerSenderPer10Seconds { get; set; } = 40;
     public int MusicControlPerSenderPer10Seconds { get; set; } = 12;
 

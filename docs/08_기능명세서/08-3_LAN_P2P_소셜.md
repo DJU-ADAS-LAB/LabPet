@@ -3,7 +3,7 @@ title: "서버리스 LAN P2P 소셜 기능명세"
 doc_id: SPEC-FT-03
 version: "0.3.8"
 baseline_commit: "ca491ef"
-updated: "2026-11-24"
+updated: "2026-12-17"
 status: "활성"
 tags:
   - 기능명세서
@@ -16,6 +16,7 @@ related:
   - "../05_변경이력/2026-11-23.md"
   - "../05_변경이력/2026-11-24.md"
   - "../05_변경이력/2026-11-25.md"
+  - "../05_변경이력/2026-12-17.md"
 ---
 
 # 08-3. 서버리스 LAN P2P 소셜 기능명세
@@ -42,6 +43,13 @@ related:
 - 준비 중이거나 비행 중인 반격만 임시 펫의 퇴장을 보류한다. 보류 가능한 기간은 최초 보류부터 1.5초다. 관련 비행이 끝나면 그 전에 퇴장을 재개할 수 있다. 방문 펫으로 전환될 때는 수신 투척 진행과 이미 비행 중인 송신 눈덩이를 같은 펫 ID로 연결한다.
 - 각 펫의 투척은 서로 독립이다. 드래그와 게임 자세 동안 내 펫의 투척 진행을 일시 중지한다. 투척 중 피격은 눈 입자와 제한된 표정 반응을 표시한다. 연속 투척 후 한 번 웃고 기존 상태로 복귀한다. 로컬 반격 연출은 별도의 네트워크 요청을 만들지 않는다.
 - 관련 구현과 검증은 [송신 시간표](../../src/LabPet.Client/Rendering/SnowballOutgoingTimeline.cs), [송신 연출](../../src/LabPet.Client/Rendering/SnowballOutgoingActor.cs), [임시 펫 시간표](../../src/LabPet.Client/Rendering/SnowballActorTimeline.cs), [대상별 비행 검증](../../tests/LabPet.Tests/SnowballFlightLayerTests.cs)을 참조한다.
+
+## 방문 펫 간 눈덩이 관전 연출 0.3.29
+
+- 바탕화면에 방문 펫을 2마리 이상 데려온 상태(`VisitorSnowballWitnessEnabled == true`)에서 데려온 방문 펫들끼리(`B → C`) 눈덩이를 던지면, 내 화면에서도 방문 펫 `B`가 `C`를 향해 시선을 돌리고 오른손에서 눈덩이를 발사해 물리 포물선 비행(다중 모니터·드래그 추적 포함) 후 `C`의 피격 반응과 `B`의 웃음 모션을 재생한다. 발신자와 수신자 중 한쪽이라도 데려와져 있지 않으면 임시 펫을 생성하지 않고 무시한다.
+- **LAN 경로**: A가 방문 펫 목록의 각 대상에 대해 비친구 ID가 역산되지 않는 블라인드 HMAC 토큰([PacketSigner.ComputeSnowballWatchToken](../../src/LabPet.Shared/Protocol/PacketSigner.cs))을 `PresenceSync`(`FriendPresencePayload.SnowballWatchTokens`)로 등록하고, B가 C에게 1:1 눈덩이 전송에 성공한 직후 토큰이 일치하는 온라인 LAN 관전자(상한 8명, `>= 0.3.29`)에게만 암호화 `PetInteraction` (`snowball_witness` + `TargetPetId`)을 전송한다.
+- **GCP 경로**: [SocialHub.cs](../../src/LabPet.Server/Hubs/SocialHub.cs)의 전용 경량 허브 메서드(`UpdateSnowballWatchTargetsAsync` / `NotifySnowballWitnessAsync`)로 발신자 단일 호출을 서버가 상호 친구(`A↔B`, `A↔C`, `B↔C`) 및 관전 등록 여부 검증 후 온라인 관전자(상한 16명)에게 `ReceiveSnowballWitness`로 팬아웃한다. 기존 `PetInteraction` 제한과 분리된 별도 레이트 리밋 및 과부하 보호를 적용하며, 구버전 서버에서는 예외 없이 LAN 경로만 유지한다.
+- **설정·보안·생명주기**: `설정 → 표시 · 상호작용`([SettingsPageView.xaml](../../src/LabPet.Client/Views/Hub/Pages/SettingsPageView.xaml), [SettingsPageViewModel.cs](../../src/LabPet.Client/ViewModels/Hub/SettingsPageViewModel.cs))의 `데려온 펫들끼리 눈덩이 던지기 표시` 토글을 끄면 관전 구독을 즉시 해제(`[]`)하고 진행 중인 관전 연출을 정리한다. 수신 측 [SnowballInteractionService.cs](../../src/LabPet.Client/Social/SnowballInteractionService.cs)와 [HybridTransportRouter.cs](../../src/LabPet.Client/Network/HybridTransportRouter.cs)는 Dispatcher 적재 전 상호 친구·집중 모드·중복 제거·토큰 버킷 제한을 수행한다. 비행 중 대상 방문 펫이 퇴장하면 눈덩이는 화면 밖으로 자연 이탈하며 발신 펫의 대기 상태 고착 없이 종료된다. [방문 펫 관전 회귀 검증](../../tests/LabPet.Tests/VisitorSnowballWitnessTests.cs)
 
 ## 눈던지기 기반 구현 당시 기록 (2026-11-25)
 

@@ -149,6 +149,7 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
     public event EventHandler<double>? PetScaleChanged;
     public event EventHandler<double>? PetOpacityChanged;
     public event EventHandler<bool>? IdleSnowEffectEnabledChanged;
+    public event EventHandler<bool>? VisitorSnowballWitnessEnabledChanged;
     public event EventHandler<(FriendEntry Friend, PetAppearance Appearance)>? ToggleVisitFriendRequested;
     internal event EventHandler? VisitorStateChanged;
 
@@ -208,6 +209,7 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
     [ObservableProperty] private double _petScale = PetProfile.DefaultPetScale;
     [ObservableProperty] private double _petOpacity = 1.0;
     [ObservableProperty] private bool _idleSnowEffectEnabled = true;
+    [ObservableProperty] private bool _visitorSnowballWitnessEnabled = true;
 
     public string PetScalePercentText => $"{Math.Round(PetScale * 100)}%";
     public string PetOpacityPercentText => $"{Math.Round(PetOpacity * 100)}%";
@@ -353,6 +355,7 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
             PetOpacity = PetDisplayLayoutHelper.NormalizeOpacity(
                 profile.PetOpacity <= 0 ? PetDisplayLayoutHelper.MaxPetOpacity : profile.PetOpacity);
             IdleSnowEffectEnabled = profile.IdleSnowEffectEnabled;
+            VisitorSnowballWitnessEnabled = profile.VisitorSnowballWitnessEnabled;
         }
         finally
         {
@@ -366,6 +369,7 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
         PetScaleChanged?.Invoke(this, PetScale);
         PetOpacityChanged?.Invoke(this, PetOpacity);
         IdleSnowEffectEnabledChanged?.Invoke(this, IdleSnowEffectEnabled);
+        VisitorSnowballWitnessEnabledChanged?.Invoke(this, VisitorSnowballWitnessEnabled);
     }
 
     partial void OnPetScaleChanged(double value)
@@ -698,6 +702,28 @@ public sealed partial class PetWindowViewModel : ObservableObject, IAsyncDisposa
 
         CurrentProfile.IdleSnowEffectEnabled = enabled;
         IdleSnowEffectEnabledChanged?.Invoke(this, enabled);
+
+        if (persist)
+        {
+            await SaveProfileTrackedAsync();
+            ProfileUpdated?.Invoke(this, CurrentProfile);
+        }
+    }
+
+    public async Task ApplyVisitorSnowballWitnessAsync(bool enabled, bool persist = true)
+    {
+        _suppressSliderSideEffects = true;
+        try
+        {
+            VisitorSnowballWitnessEnabled = enabled;
+        }
+        finally
+        {
+            _suppressSliderSideEffects = false;
+        }
+
+        CurrentProfile.VisitorSnowballWitnessEnabled = enabled;
+        VisitorSnowballWitnessEnabledChanged?.Invoke(this, enabled);
 
         if (persist)
         {

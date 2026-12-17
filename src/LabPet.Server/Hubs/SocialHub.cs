@@ -576,6 +576,81 @@ public sealed class SocialHub(
         return Task.CompletedTask;
     }
 
+    public Task UpdateSnowballWatchTargetsAsync(List<string>? visitorPetIds)
+    {
+        var petId = RequireAuthenticatedPetId();
+        var maxTargets = Math.Clamp(options.MaxSnowballWatchTargetsPerPet, 2, 32);
+        if (!RemoteDtoValidator.ValidatePetIdCollection(visitorPetIds, maxTargets))
+        {
+            throw new HubException(FriendOperationErrorCodes.InvalidRequest);
+        }
+
+        if (visitorPetIds is null || visitorPetIds.Count < 2)
+        {
+            presence.UpdateSnowballWatchTargets(petId, [], maxTargets);
+            return Task.CompletedTask;
+        }
+
+        // 상호 친구 관계가 성립하는 대상만 관전 목록에 등록한다.
+        var verified = new List<string>(visitorPetIds.Count);
+        foreach (var raw in visitorPetIds)
+        {
+            var targetId = raw.Trim();
+            if (!string.Equals(targetId, petId, StringComparison.OrdinalIgnoreCase)
+                && registry.AreMutualFriends(petId, targetId))
+            {
+                verified.Add(targetId);
+            }
+        }
+
+        presence.UpdateSnowballWatchTargets(petId, verified, maxTargets);
+        return Task.CompletedTask;
+    }
+
+    public async Task NotifySnowballWitnessAsync(string targetPetId, string eventId)
+    {
+        var senderPetId = RequireAuthenticatedPetId();
+        if (!overload.AllowMusicRelay)
+        {
+            return;
+        }
+
+        if (!RemoteDtoValidator.ValidatePetId(targetPetId)
+            || !Guid.TryParseExact(eventId, "N", out var parsedEventId)
+            || parsedEventId == Guid.Empty)
+        {
+            return;
+        }
+
+        var cleanTarget = targetPetId.Trim();
+        if (string.Equals(senderPetId, cleanTarget, StringComparison.OrdinalIgnoreCase)
+            || !registry.AreMutualFriends(senderPetId, cleanTarget))
+        {
+            return;
+        }
+
+        // 동일 이벤트의 중복 팬아웃 차단
+        if (!rateLimiter.TryMarkMessageSeen(senderPetId, $"snowwit:{eventId}"))
+        {
+            return;
+        }
+
+        var observerConnections = presence.GetSnowballWitnessObserverConnectionIds(
+            senderPetId,
+            cleanTarget,
+            registry,
+            options.MaxSnowballWitnessFanout);
+        if (observerConnections.Count == 0)
+        {
+            return;
+        }
+
+        var dto = new SnowballWitnessEventDto(senderPetId, cleanTarget, eventId, DateTimeOffset.UtcNow);
+        await Clients.Clients(observerConnections)
+            .SendAsync(SocialHubConstants.ReceiveSnowballWitnessClientMethod, dto)
+            .ConfigureAwait(false);
+    }
+
     private async Task ApplyFriendRemovalAsync(string actorPetId, string targetPetId)
     {
         if (string.Equals(actorPetId, targetPetId, StringComparison.OrdinalIgnoreCase))

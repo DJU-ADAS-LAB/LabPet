@@ -12,32 +12,59 @@ internal sealed class SnowballVisitorActor : ISnowballActor
 {
     private readonly VisitorPetWindow _visitor;
     private readonly SnowballActorTimeline _timeline;
+    private readonly Func<Guid, VisitorPetWindow?>? _findVisitor;
+    private readonly Func<Point, Rect?, SnowballFlightPlacement?>? _placeFlight;
     private Ellipse? _held;
+    private Canvas? _heldCanvas;
     private bool _disposed;
     private bool _resumeThrow;
 
     public SnowballOverlayWindow Overlay { get; }
     public SnowballActorPhase Phase => _timeline.Phase;
+    internal Guid? CurrentTargetPetId => _timeline.CurrentTargetPetId;
     public Rect OccupiedBounds => Win32WindowHelper.TryGetWindowPhysicalBounds(_visitor, out var bounds)
         ? bounds : Rect.Empty;
 
-    internal SnowballVisitorActor(SnowballOverlayWindow overlay, VisitorPetWindow visitor, Guid eventId)
-        : this(overlay, visitor, new SnowballActorTimeline(eventId, isVisitor: true))
+    internal SnowballVisitorActor(
+        SnowballOverlayWindow overlay,
+        VisitorPetWindow visitor,
+        Guid eventId,
+        Guid? targetPetId = null,
+        Func<Guid, VisitorPetWindow?>? findVisitor = null,
+        Func<Point, Rect?, SnowballFlightPlacement?>? placeFlight = null)
+        : this(overlay, visitor, new SnowballActorTimeline(eventId, isVisitor: true, firstTargetPetId: targetPetId), findVisitor, placeFlight)
     {
     }
 
-    internal SnowballVisitorActor(SnowballOverlayWindow overlay, VisitorPetWindow visitor, SnowballActorTimeline timeline)
+    internal SnowballVisitorActor(
+        SnowballOverlayWindow overlay,
+        VisitorPetWindow visitor,
+        SnowballActorTimeline timeline,
+        Func<Guid, VisitorPetWindow?>? findVisitor = null,
+        Func<Point, Rect?, SnowballFlightPlacement?>? placeFlight = null)
     {
         Overlay = overlay;
         _visitor = visitor;
         _timeline = timeline;
+        _findVisitor = findVisitor;
+        _placeFlight = placeFlight;
         _resumeThrow = timeline.ThrowElapsed > 0;
         if (!visitor.TryUseSnowballPose())
             throw new InvalidOperationException("방문 펫의 투척 자세를 시작할 수 없습니다.");
     }
 
     public bool TryEnqueue(Guid eventId) => !_disposed && _timeline.TryEnqueue(eventId);
+    internal bool TryEnqueue(Guid eventId, Guid? targetPetId) => !_disposed && _timeline.TryEnqueue(eventId, targetPetId);
+    internal void ClearWitnessPending() => _timeline.ClearWitnessPending();
     public void NotifyImpact(Guid eventId) => _timeline.NotifyImpact(eventId);
+
+    internal bool TryGetCurrentTargetPhysical(out Point targetPhysical)
+    {
+        targetPhysical = default;
+        if (_disposed || _timeline.CurrentTargetPetId is not { } targetId) return false;
+        return _findVisitor?.Invoke(targetId) is { IsAvailableForMessages: true } targetVisitor
+            && targetVisitor.TryGetSnowballTargetPhysical(out targetPhysical);
+    }
 
     public void Advance(double seconds, double lookX, double lookY, Action<Guid, Point> launch)
     {
@@ -64,13 +91,20 @@ internal sealed class SnowballVisitorActor : ISnowballActor
 
             if (phase == SnowballActorPhase.Throwing && _timeline.ThrowElapsed < SnowballThrowPose.ReleaseSeconds
                 && _visitor.TryGetSnowballHandPhysical(out var hand)
-                && Overlay.TryScreenPhysicalToSceneDip(hand, out var local))
+                && TryResolveHeldPlacement(hand, out var canvas, out var local))
             {
                 if (_held is null)
                 {
                     _held = new Ellipse { Width = 14, Height = 14, Fill = Brushes.White, IsHitTestVisible = false };
-                    Overlay.Scene.Children.Add(_held);
                 }
+
+                if (!ReferenceEquals(_heldCanvas, canvas))
+                {
+                    _heldCanvas?.Children.Remove(_held);
+                    canvas.Children.Add(_held);
+                    _heldCanvas = canvas;
+                }
+
                 Canvas.SetLeft(_held, local.X - _held.Width / 2);
                 Canvas.SetTop(_held, local.Y - _held.Height / 2);
                 _held.Visibility = Visibility.Visible;
@@ -82,9 +116,33 @@ internal sealed class SnowballVisitorActor : ISnowballActor
         });
     }
 
+    private bool TryResolveHeldPlacement(Point handPhysical, out Canvas canvas, out Point localDip)
+    {
+        if (_placeFlight is not null && _placeFlight(handPhysical, null) is { } placed)
+        {
+            canvas = placed.Canvas;
+            localDip = placed.Local;
+            return true;
+        }
+
+        if (Overlay.TryScreenPhysicalToSceneDip(handPhysical, out localDip))
+        {
+            canvas = Overlay.Scene;
+            return true;
+        }
+
+        canvas = Overlay.Scene;
+        return false;
+    }
+
     private void HideHeld()
     {
-        if (_held is not null) _held.Visibility = Visibility.Collapsed;
+        if (_held is not null)
+        {
+            _held.Visibility = Visibility.Collapsed;
+            _heldCanvas?.Children.Remove(_held);
+            _heldCanvas = null;
+        }
     }
 
     public void Dispose()
@@ -93,7 +151,7 @@ internal sealed class SnowballVisitorActor : ISnowballActor
         if (_disposed) return;
         _disposed = true;
         _timeline.Cancel();
-        if (_held is not null) Overlay.Scene.Children.Remove(_held);
+        HideHeld();
         _visitor.ReleaseSnowballPose();
     }
 }

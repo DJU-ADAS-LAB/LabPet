@@ -448,6 +448,35 @@ public sealed partial class LanP2pTransport
 
             case PacketType.PetInteraction:
             {
+                var p = JsonSerializer.Deserialize<PetInteractionPayload>(effectivePayloadJson, ProtocolJson.PacketOptions);
+                if (p?.InteractionType == PetInteractionPayload.SnowballWitnessType)
+                {
+                    if (!_featureLimiter.Allow("snowwit|" + header.SenderPetId, 10_000L, _dosOptions.SnowballWitnessPerSenderPer10Seconds))
+                    {
+                        return RejectAck(header.MessageId, FriendOperationErrorCodes.RateLimited);
+                    }
+
+                    if (!Guid.TryParseExact(p.EventId, "N", out var witnessEventId) || witnessEventId == Guid.Empty
+                        || !Guid.TryParse(p.TargetPetId, out var targetGuid) || targetGuid == Guid.Empty
+                        || !PetInteractionPayload.SupportsSnowballWitness(header.AppVersion))
+                    {
+                        return RejectAck(header.MessageId, "INVALID_INTERACTION");
+                    }
+
+                    var normalizedTarget = targetGuid.ToString("D");
+                    if (!_localPresence.IsFocusing
+                        && !string.Equals(normalizedTarget, header.SenderPetId, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(normalizedTarget, _localPetId, StringComparison.OrdinalIgnoreCase)
+                        && _friendsByPetId.ContainsKey(normalizedTarget))
+                    {
+                        SnowballWitnessReceived?.Invoke(
+                            this,
+                            new SnowballWitnessReceivedEventArgs(header.SenderPetId, normalizedTarget, witnessEventId, header.TimestampUtc));
+                    }
+
+                    break;
+                }
+
                 if (!_featureLimiter.Allow("act|" + header.SenderPetId, 10_000L, _dosOptions.InteractionPerSenderPer10Seconds))
                 {
                     return RejectAck(header.MessageId, FriendOperationErrorCodes.RateLimited);
@@ -458,7 +487,6 @@ public sealed partial class LanP2pTransport
                     return RejectAck(header.MessageId, FriendOperationErrorCodes.PomodoroFocusBlocked);
                 }
 
-                var p = JsonSerializer.Deserialize<PetInteractionPayload>(effectivePayloadJson, ProtocolJson.PacketOptions);
                 if (p?.InteractionType == PetInteractionPayload.PetType)
                 {
                     PetInteractionReceived?.Invoke(this, new PetInteractionReceivedEventArgs(header.SenderPetId, p.InteractionType));

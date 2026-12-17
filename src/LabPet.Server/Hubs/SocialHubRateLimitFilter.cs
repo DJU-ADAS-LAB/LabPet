@@ -62,6 +62,24 @@ public sealed class SocialHubRateLimitFilter(
                         throw new HubException(FriendOperationErrorCodes.RateLimited);
                     }
                     break;
+
+                case SocialHubConstants.UpdateSnowballWatchTargetsMethod:
+                    if (!rateLimiter.AllowHubMethod(petId, method, 60_000L, Math.Clamp(options.SnowballWatchUpdatePerMinute, 4, 120)))
+                    {
+                        overload.RecordRejection();
+                        throttledLog.LogWarning(logger, "HubRate", $"{petId}:{method}", "눈덩이 관전 구독 과다 억제: Method={Method}", method);
+                        return null;
+                    }
+                    break;
+
+                case SocialHubConstants.NotifySnowballWitnessMethod:
+                    if (!rateLimiter.AllowHubMethod(petId, method, 10_000L, Math.Clamp(options.SnowballWitnessPer10Seconds, 2, 60)))
+                    {
+                        overload.RecordRejection();
+                        throttledLog.LogWarning(logger, "HubRate", $"{petId}:{method}", "눈덩이 관전 전파 과다 억제: Method={Method}", method);
+                        return null;
+                    }
+                    break;
             }
         }
 

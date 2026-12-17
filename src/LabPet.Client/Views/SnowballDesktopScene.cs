@@ -56,6 +56,49 @@ internal sealed class SnowballDesktopScene : IDisposable
         }
     }
 
+    internal bool TryReceiveWitness(Guid senderId, Guid targetId, Guid eventId)
+    {
+        _pet.Dispatcher.VerifyAccess();
+        if (_disposed || senderId == Guid.Empty || targetId == Guid.Empty || senderId == targetId
+            || eventId == Guid.Empty || !_pet.IsAvailableForMessages
+            || _pet.Dispatcher.HasShutdownStarted || !_pet.TryGetSnowballTargetPhysical(out _)
+            || !Win32WindowHelper.TryGetNearestMonitorBounds(_pet, out var monitor))
+            return false;
+
+        // 던진 친구와 맞은 친구가 둘 다 현재 내 바탕화면에 데려와져 있는 방문 펫일 때만 관전 연출을 시작한다.
+        if (_findVisitor(senderId.ToString("D")) is not { IsAvailableForMessages: true } senderVisitor
+            || _findVisitor(targetId.ToString("D")) is not { IsAvailableForMessages: true } targetVisitor
+            || !targetVisitor.TryGetSnowballTargetPhysical(out _))
+            return false;
+
+        try
+        {
+            if (!TryUseMonitor(monitor)) return false;
+            var scene = _scene!;
+            var accepted = scene.TryReceiveWitness(
+                senderId,
+                targetId,
+                eventId,
+                id => new SnowballVisitorActor(_overlay!, senderVisitor, id, targetId, ResolveVisitor, PlaceFlight));
+            if (ReferenceEquals(_scene, scene) && !scene.HasWork) Reset();
+            return accepted;
+        }
+        catch (Exception ex)
+        {
+            CrashLogWriter.Write("SnowballDesktopScene.ReceiveWitness", ex);
+            if (_scene?.HasWork != true) Reset();
+            return false;
+        }
+    }
+
+    internal void CancelWitnessThrows()
+    {
+        _pet.Dispatcher.VerifyAccess();
+        if (_scene is not { } scene) return;
+        scene.CancelWitnessThrows();
+        if (!scene.HasWork) Reset();
+    }
+
     internal void WakeOutgoing()
     {
         _pet.Dispatcher.VerifyAccess();
@@ -114,9 +157,10 @@ internal sealed class SnowballDesktopScene : IDisposable
         }
         _monitor = monitor;
         _scene = new SnowballSceneController(_overlay);
+        _scene.AttachWitnessSupport(ResolveVisitor, PlaceFlight, LaunchWitnessFlight);
         if (_outgoingQueue is { } queue)
             _scene.AttachOutgoing(new SnowballOutgoingActor(_pet, queue, _overlay, () => _monitor,
-                id => _findVisitor(id.ToString("D")), _scene.FindTemporary, PlaceFlight));
+                ResolveVisitor, _scene.FindTemporary, PlaceFlight));
         _ = new SnowballSceneLoop(_overlay, _scene, GetTarget, _ => _pet.TryTriggerSnowballHit(),
             () =>
             {
@@ -158,10 +202,90 @@ internal sealed class SnowballDesktopScene : IDisposable
         return overlay.TryScreenPhysicalToSceneDip(point, out var local) ? new(overlay.Scene, local) : null;
     }
 
+    private VisitorPetWindow? ResolveVisitor(Guid petId)
+        => _findVisitor(petId.ToString("D"));
+
+    private void LaunchWitnessFlight(Guid senderId, Guid targetId, Guid eventId, Point hand, Action onTravelEnd)
+    {
+        if (_disposed || _overlay is not { } overlay)
+        {
+            onTravelEnd();
+            return;
+        }
+
+        var live = ResolveVisitor(targetId);
+        if (live is not { IsAvailableForMessages: true } || !live.TryGetSnowballTargetPhysical(out var target))
+        {
+            onTravelEnd();
+            return;
+        }
+
+        var dpi = VisualTreeHelper.GetDpi(overlay);
+        var radius = 7 * Math.Max(dpi.DpiScaleX, dpi.DpiScaleY);
+        var lastTarget = target;
+        Rect? clipMonitor = null;
+        var expanded = Rect.Empty;
+        var enteredEscapeMonitor = false;
+
+        void SetEscapeBounds(Rect bounds)
+        {
+            clipMonitor = expanded = bounds;
+            expanded.Inflate(radius, radius);
+        }
+
+        Point? FollowTarget()
+        {
+            var currentVisitor = ResolveVisitor(targetId);
+            if (currentVisitor is { IsAvailableForMessages: true } && currentVisitor.TryGetSnowballTargetPhysical(out var point))
+            {
+                live = currentVisitor;
+                return lastTarget = point;
+            }
+
+            return null;
+        }
+
+        (Point Destination, double Seconds) Escape()
+        {
+            if (!Win32WindowHelper.TryGetMonitorBoundsAt(lastTarget, out var bounds)) bounds = _monitor;
+            SetEscapeBounds(bounds);
+            var outside = SnowballSpawnGeometry.BeyondMonitor(bounds, hand, lastTarget, radius * 2 + 4);
+            return (outside, Math.Clamp((outside - lastTarget).Length / 900, 0.20, 0.60));
+        }
+
+        bool HasEscaped(Point point)
+        {
+            if (clipMonitor is null) return false;
+            var stillVisible = expanded.Contains(point);
+            if (enteredEscapeMonitor) return !stillVisible;
+            enteredEscapeMonitor = stillVisible;
+            return false;
+        }
+
+        var launched = overlay.Flights.TryLaunchPhysical(
+            eventId,
+            hand,
+            target,
+            duration: 0.6,
+            height: 80.0,
+            place: point => PlaceFlight(point, enteredEscapeMonitor ? clipMonitor : null),
+            resolveTarget: FollowTarget,
+            onImpact: () => live?.TriggerSnowballHit(),
+            escaped: HasEscaped,
+            escapeWhenLost: Escape,
+            endTravel: onTravelEnd,
+            senderId: senderId);
+
+        if (!launched)
+        {
+            onTravelEnd();
+        }
+    }
+
     private ISnowballActor CreateActor(Guid senderId, Guid eventId, PetAppearance appearance)
     {
         if (_findVisitor(senderId.ToString("D")) is { IsAvailableForMessages: true } visitor)
-            return new SnowballVisitorActor(_overlay!, visitor, eventId);
+            return new SnowballVisitorActor(_overlay!, visitor, eventId, targetPetId: null, ResolveVisitor, PlaceFlight);
 
         var scale = _pet.SnowballPetScale;
         var size = PetDisplayLayoutHelper.ComputeViewportSize(scale);
@@ -186,7 +310,7 @@ internal sealed class SnowballDesktopScene : IDisposable
         if (!_pet.TryGetSnowballTargetPhysical(out var target)
             || !Win32WindowHelper.TryGetNearestMonitorBounds(_pet, out var monitor)
             || !TryUseMonitor(monitor)) return null;
-        if (_otherOverlays.Count > 0)
+        if (_otherOverlays.Count > 0 && _scene is { ActorCount: 0 })
         {
             foreach (var pair in _otherOverlays.ToArray())
             {

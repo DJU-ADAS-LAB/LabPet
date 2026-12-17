@@ -8,6 +8,7 @@ using LabPet.Client.Storage;
 using LabPet.Shared.Models;
 using LabPet.Shared.Protocol;
 using LabPet.Shared.Transport;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -89,6 +90,9 @@ public sealed class GcpSignalRTransport : ISocialTransport
     private readonly ConcurrentDictionary<string, ControlReplayWindow> _replayWindows = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _pendingRemovedFriends = new(StringComparer.OrdinalIgnoreCase);
     private volatile Dictionary<string, FriendEntry> _friendsByPetId = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _watchTargetsLock = new();
+    private List<string> _watchedVisitorPetIds = [];
+    private volatile bool _serverSupportsSnowballWitness = true;
 
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private AsyncOperationLifetime _background = new();
@@ -132,6 +136,7 @@ public sealed class GcpSignalRTransport : ISocialTransport
     public event EventHandler<QuickReactionReceivedEventArgs>? QuickReactionReceived;
     public event EventHandler<PetInteractionReceivedEventArgs>? PetInteractionReceived;
     public event EventHandler<SnowballReceivedEventArgs>? SnowballReceived;
+    public event EventHandler<SnowballWitnessReceivedEventArgs>? SnowballWitnessReceived;
     public event EventHandler<MusicFrameReceivedEventArgs>? MusicFrameReceived;
     public event EventHandler<MusicFollowStateChangedEventArgs>? MusicFollowStateChanged;
     public event EventHandler<GameEventReceivedEventArgs>? GameEventReceived;
@@ -853,6 +858,145 @@ public sealed class GcpSignalRTransport : ISocialTransport
             cancellationToken);
     }
 
+    public async Task UpdateSnowballWatchTargetsAsync(
+        IReadOnlyCollection<string> visitorPetIds,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = NormalizeWatchTargetList(visitorPetIds);
+        lock (_watchTargetsLock)
+        {
+            if (_watchedVisitorPetIds.SequenceEqual(normalized, StringComparer.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _watchedVisitorPetIds = normalized;
+        }
+
+        var hub = _hub;
+        if (!IsRunning || hub is null || hub.State != HubConnectionState.Connected || !_serverSupportsSnowballWitness)
+        {
+            return;
+        }
+
+        await PushSnowballWatchTargetsToServerAsync(hub, normalized, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task NotifySnowballWitnessAsync(
+        FriendEntry targetFriend,
+        Guid eventId,
+        CancellationToken cancellationToken = default)
+    {
+        var hub = _hub;
+        if (!IsRunning || _localPresence.IsFocusing || !_serverSupportsSnowballWitness
+            || hub is null || hub.State != HubConnectionState.Connected
+            || targetFriend is null || eventId == Guid.Empty
+            || !Guid.TryParse(targetFriend.PetId, out var targetGuid) || targetGuid == Guid.Empty)
+        {
+            return;
+        }
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
+            await hub.InvokeAsync(
+                SocialHubConstants.NotifySnowballWitnessMethod,
+                targetGuid.ToString("D"),
+                eventId.ToString("N"),
+                timeoutCts.Token).ConfigureAwait(false);
+        }
+        catch (HubException ex) when (IsMissingHubMethodException(ex))
+        {
+            _serverSupportsSnowballWitness = false;
+        }
+        catch
+        {
+            // 관전 전파 실패는 본 1:1 눈덩이 전송에 영향을 주지 않는다.
+        }
+    }
+
+    private List<string> NormalizeWatchTargetList(IReadOnlyCollection<string>? visitorPetIds)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (visitorPetIds is not null)
+        {
+            foreach (var raw in visitorPetIds)
+            {
+                if (set.Count >= 12) break;
+                if (Guid.TryParse(raw, out var guid) && guid != Guid.Empty)
+                {
+                    var normalized = guid.ToString("D");
+                    if (!string.Equals(normalized, _localPetId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        set.Add(normalized);
+                    }
+                }
+            }
+        }
+
+        if (set.Count < 2)
+        {
+            return [];
+        }
+
+        var list = set.ToList();
+        list.Sort(StringComparer.OrdinalIgnoreCase);
+        return list;
+    }
+
+    private async Task PushSnowballWatchTargetsToServerAsync(HubConnection hub, List<string> targets, CancellationToken ct)
+    {
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
+            await hub.InvokeAsync(
+                SocialHubConstants.UpdateSnowballWatchTargetsMethod,
+                targets,
+                timeoutCts.Token).ConfigureAwait(false);
+        }
+        catch (HubException ex) when (IsMissingHubMethodException(ex))
+        {
+            _serverSupportsSnowballWitness = false;
+        }
+        catch
+        {
+            // 연결 끊김 시 Reconnected의 RegisterPresence에서 자동 재동기화
+        }
+    }
+
+    private void HandleIncomingSnowballWitness(SnowballWitnessEventDto? dto)
+    {
+        if (dto is null || _localPresence.IsFocusing
+            || !Guid.TryParse(dto.SenderPetId, out var senderGuid) || senderGuid == Guid.Empty
+            || !Guid.TryParse(dto.TargetPetId, out var targetGuid) || targetGuid == Guid.Empty
+            || !Guid.TryParseExact(dto.EventId, "N", out var eventId) || eventId == Guid.Empty)
+        {
+            return;
+        }
+
+        var senderId = senderGuid.ToString("D");
+        var targetId = targetGuid.ToString("D");
+        if (string.Equals(senderId, targetId, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(senderId, _localPetId, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(targetId, _localPetId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (!_friendsByPetId.ContainsKey(senderId) || !_friendsByPetId.ContainsKey(targetId))
+        {
+            return;
+        }
+
+        SnowballWitnessReceived?.Invoke(this, new SnowballWitnessReceivedEventArgs(senderId, targetId, eventId, dto.TimestampUtc));
+    }
+
+    private static bool IsMissingHubMethodException(HubException ex)
+        => ex.Message.Contains("does not exist", StringComparison.OrdinalIgnoreCase)
+           || ex.Message.Contains("Method does not exist", StringComparison.OrdinalIgnoreCase);
+
     public async Task<bool> SendPetInteractionAsync(FriendEntry friend, string interactionType, CancellationToken cancellationToken = default)
         => (await SendPetInteractionDetailedAsync(friend, interactionType, cancellationToken).ConfigureAwait(false)).Succeeded;
 
@@ -1044,10 +1188,15 @@ public sealed class GcpSignalRTransport : ISocialTransport
                 }
             });
 
+        hub.On<SnowballWitnessEventDto>(
+            SocialHubConstants.ReceiveSnowballWitnessClientMethod,
+            HandleIncomingSnowballWitness);
+
         hub.Reconnecting += _ =>
         {
             _peers.Clear();
             _musicSubscribers.Clear();
+            _serverSupportsSnowballWitness = true;
             RaisePeersChanged();
             return Task.CompletedTask;
         };
@@ -1146,6 +1295,15 @@ public sealed class GcpSignalRTransport : ISocialTransport
                 _pendingRemovedFriends.TryRemove(syncedRemovedId, out _);
             }
             ReplaceAllRemotePeers(list);
+            List<string> watchSnapshot;
+            lock (_watchTargetsLock)
+            {
+                watchSnapshot = [.. _watchedVisitorPetIds];
+            }
+            if (watchSnapshot.Count >= 2 && _serverSupportsSnowballWitness)
+            {
+                await PushSnowballWatchTargetsToServerAsync(hub, watchSnapshot, ct).ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {

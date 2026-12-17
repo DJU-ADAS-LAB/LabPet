@@ -131,16 +131,25 @@ public sealed class PetInteractionPayload
 {
     public const string PetType = "pet";
     public const string SnowballType = "snowball";
+    public const string SnowballWitnessType = "snowball_witness";
     private static readonly Version FirstSnowballVersion = new(0, 3, 13);
+    private static readonly Version FirstSnowballWitnessVersion = new(0, 3, 29);
 
     public static bool SupportsSnowball(string appVersion) =>
         Version.TryParse(appVersion, out var version) && version >= FirstSnowballVersion;
+
+    public static bool SupportsSnowballWitness(string appVersion) =>
+        Version.TryParse(appVersion, out var version) && version >= FirstSnowballWitnessVersion;
 
     public string InteractionType { get; set; } = PetType;
 
     /// <summary>눈던지기의 논리 이벤트 ID. 재전송 및 LAN/GCP 경로 전환 시 같은 값을 유지한다.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? EventId { get; set; }
+
+    /// <summary>방문 펫 간 눈덩이 관전 알림(<see cref="SnowballWitnessType"/>)의 실제 대상 PetId.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetPetId { get; set; }
 }
 
 public sealed class MusicFollowPayload
@@ -168,6 +177,13 @@ public sealed class FriendPresencePayload
     public bool IsFocusing { get; set; }
     public int TcpPort { get; set; }
     public string AppVersion { get; set; } = string.Empty;
+
+    /// <summary>
+    /// LAN 방문 펫 간 눈덩이 관전 구독용 블라인드 HMAC 토큰 목록.
+    /// null이면 기존 관전 등록을 유지하고, 빈 목록이면 등록을 해제한다.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? SnowballWatchTokens { get; set; }
 }
 
 /// <summary>

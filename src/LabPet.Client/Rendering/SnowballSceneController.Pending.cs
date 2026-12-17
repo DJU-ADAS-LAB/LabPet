@@ -5,7 +5,7 @@ namespace LabPet.Client.Rendering;
 internal sealed partial class SnowballSceneController
 {
     private sealed record PendingThrow(Guid SenderId, Guid EventId,
-        Func<Guid, ISnowballActor> CreateActor, long ReceivedAt)
+        Func<Guid, ISnowballActor> CreateActor, long ReceivedAt, Guid? TargetPetId = null)
     {
         internal bool Cancelled;
         internal bool Admitted;
@@ -23,6 +23,15 @@ internal sealed partial class SnowballSceneController
     // 네트워크 중복 제거와 1초 제한은 수신 서비스가 담당한다.
     internal bool TryReceive(Guid senderId, Guid eventId,
         Func<Guid, ISnowballActor> createActor)
+        => TryReceiveInternal(senderId, targetPetId: null, eventId, createActor);
+
+    internal bool TryReceiveWitness(Guid senderId, Guid targetPetId, Guid eventId,
+        Func<Guid, ISnowballActor> createActor)
+        => targetPetId != Guid.Empty && senderId != targetPetId
+            && TryReceiveInternal(senderId, targetPetId, eventId, createActor);
+
+    private bool TryReceiveInternal(Guid senderId, Guid? targetPetId, Guid eventId,
+        Func<Guid, ISnowballActor> createActor)
     {
         _overlay.Dispatcher.VerifyAccess();
         ArgumentNullException.ThrowIfNull(createActor);
@@ -30,10 +39,15 @@ internal sealed partial class SnowballSceneController
             || senderId == Guid.Empty || eventId == Guid.Empty) return false;
         ExpirePending();
         if (_actors.TryGetValue(senderId, out var actor))
-            return _pending.Count == 0 && actor.TryEnqueue(eventId);
+        {
+            if (_pending.Count != 0) return false;
+            return targetPetId.HasValue
+                ? actor is SnowballVisitorActor visitorActor && visitorActor.TryEnqueue(eventId, targetPetId)
+                : actor.TryEnqueue(eventId);
+        }
         if (_pending.Any(p => p.SenderId == senderId)
             || _pending.Count >= MaximumPendingSenders) return false;
-        var pending = new PendingThrow(senderId, eventId, createActor, _pendingClock.GetTimestamp());
+        var pending = new PendingThrow(senderId, eventId, createActor, _pendingClock.GetTimestamp(), targetPetId);
         _pending.AddLast(pending);
         DrainPending();
         var accepted = !_disposed && !pending.Cancelled && (pending.Admitted || _pending.Contains(pending));

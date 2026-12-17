@@ -24,6 +24,7 @@ public interface ISocialTransport : IAsyncDisposable
     event EventHandler<QuickReactionReceivedEventArgs>? QuickReactionReceived;
     event EventHandler<PetInteractionReceivedEventArgs>? PetInteractionReceived;
     event EventHandler<SnowballReceivedEventArgs>? SnowballReceived { add { } remove { } }
+    event EventHandler<SnowballWitnessReceivedEventArgs>? SnowballWitnessReceived { add { } remove { } }
     event EventHandler<MusicFrameReceivedEventArgs>? MusicFrameReceived;
     event EventHandler<MusicFollowStateChangedEventArgs>? MusicFollowStateChanged;
     event EventHandler<GameEventReceivedEventArgs>? GameEventReceived;
@@ -79,6 +80,14 @@ public interface ISocialTransport : IAsyncDisposable
         => Task.FromResult(false);
     async Task<TransportSendResult> SendSnowballDetailedAsync(FriendEntry friend, Guid eventId, CancellationToken cancellationToken = default)
         => new(await SendSnowballAsync(friend, eventId, cancellationToken).ConfigureAwait(false));
+
+    /// <summary>현재 바탕화면에 데려온 방문 펫 목록을 전송 계층에 동기화한다(2명 미만이면 관전 해제).</summary>
+    Task UpdateSnowballWatchTargetsAsync(IReadOnlyCollection<string> visitorPetIds, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    /// <summary>1:1 눈덩이 전송 성공 후 관전 중인 공통 친구들에게 경량 관전 알림을 전파한다.</summary>
+    Task NotifySnowballWitnessAsync(FriendEntry targetFriend, Guid eventId, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
 
     Task<bool> SendPetInteractionAsync(FriendEntry friend, string interactionType, CancellationToken cancellationToken = default);
     async Task<TransportSendResult> SendPetInteractionDetailedAsync(FriendEntry friend, string interactionType, CancellationToken cancellationToken = default)
@@ -187,6 +196,18 @@ public enum SnowballPeerStatus { Offline, Unsupported, Available }
 public sealed class SnowballReceivedEventArgs(string senderPetId, Guid eventId, DateTimeOffset timestampUtc) : EventArgs
 {
     public string SenderPetId { get; } = senderPetId;
+    public Guid EventId { get; } = eventId;
+    public DateTimeOffset TimestampUtc { get; } = timestampUtc;
+}
+
+public sealed class SnowballWitnessReceivedEventArgs(
+    string senderPetId,
+    string targetPetId,
+    Guid eventId,
+    DateTimeOffset timestampUtc) : EventArgs
+{
+    public string SenderPetId { get; } = senderPetId;
+    public string TargetPetId { get; } = targetPetId;
     public Guid EventId { get; } = eventId;
     public DateTimeOffset TimestampUtc { get; } = timestampUtc;
 }

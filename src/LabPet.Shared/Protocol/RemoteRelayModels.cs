@@ -21,6 +21,8 @@ public static class SocialHubConstants
     public const string RemoveFriendMethod = "RemoveFriendAsync";
     public const string RelayControlPacketMethod = "RelayControlPacketAsync";
     public const string RelayMusicFrameMethod = "RelayMusicFrameAsync";
+    public const string UpdateSnowballWatchTargetsMethod = "UpdateSnowballWatchTargetsAsync";
+    public const string NotifySnowballWitnessMethod = "NotifySnowballWitnessAsync";
 
     // Client 콜백 메서드
     public const string DeliverControlPacketClientMethod = "DeliverControlPacket";
@@ -29,6 +31,7 @@ public static class SocialHubConstants
     public const string ReceiveFriendPresenceChangedClientMethod = "ReceiveFriendPresenceChanged";
     public const string ReceiveFriendOfflineClientMethod = "ReceiveFriendOffline";
     public const string ReceiveFriendRemovedClientMethod = "ReceiveFriendRemoved";
+    public const string ReceiveSnowballWitnessClientMethod = "ReceiveSnowballWitness";
 }
 
 /// <summary>
@@ -126,6 +129,15 @@ public sealed record RelayControlEnvelopeDelivery(string SenderPetId, ControlPac
 /// SignalR 제어 패킷 중계 결과(수신자 오프라인 시 Delivered=false).
 /// </summary>
 public sealed record RelayDeliveryResult(bool Delivered, string? ErrorCode = null, ControlPacketEnvelope? AckEnvelope = null);
+
+/// <summary>
+/// 서버가 관전 등록된 온라인 공통 친구에게 전달하는 방문 펫 간 눈덩이 관전 DTO.
+/// </summary>
+public sealed record SnowballWitnessEventDto(
+    string SenderPetId,
+    string TargetPetId,
+    string EventId,
+    DateTimeOffset TimestampUtc);
 
 /// <summary>
 /// 기기 ECDSA P-256 챌린지-응답 인증 서명/검증 유틸리티.

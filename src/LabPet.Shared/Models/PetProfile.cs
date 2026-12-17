@@ -72,6 +72,9 @@ public sealed class PetProfile
     /// <summary>자리비움 수면 진입 시 화면 눈 내림 및 적설 효과 활성화 여부 (기본값 true).</summary>
     public bool IdleSnowEffectEnabled { get; set; } = true;
 
+    /// <summary>바탕화면에 데려온 방문 펫들끼리 눈덩이를 던질 때 내 화면에서 관전 연출 표시 여부 (기본값 true).</summary>
+    public bool VisitorSnowballWitnessEnabled { get; set; } = true;
+
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 

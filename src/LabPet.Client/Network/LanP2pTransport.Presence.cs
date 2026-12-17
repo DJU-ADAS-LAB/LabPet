@@ -229,7 +229,7 @@ public sealed partial class LanP2pTransport
         using var work = operation;
         try
         {
-            var ack = await SendControlPacketAsync(ip, port, PacketType.PresenceSync, BuildPresence(),
+            var ack = await SendControlPacketAsync(ip, port, PacketType.PresenceSync, BuildPresence(friend),
                 friend.PairSecretBase64, ct, friend.PetId).ConfigureAwait(false);
             if (!ct.IsCancellationRequested && ack is { Accepted: true, Presence: { } presence })
             {
@@ -261,15 +261,49 @@ public sealed partial class LanP2pTransport
         }
     }
 
-    private FriendPresencePayload BuildPresence()
+    private FriendPresencePayload BuildPresence(FriendEntry? targetFriend = null, bool includeClearWatchTokens = false)
     {
         var local = _localPresence;
+        List<string>? watchTokens = null;
+        if (targetFriend is not null && !string.IsNullOrWhiteSpace(targetFriend.PairSecretBase64))
+        {
+            string[]? snapshot = null;
+            lock (_watchTargetsLock)
+            {
+                if (_watchedVisitorPetIds.Count >= 2 && _watchedVisitorPetIds.Contains(targetFriend.PetId))
+                {
+                    snapshot = [.. _watchedVisitorPetIds];
+                }
+            }
+
+            if (snapshot is not null)
+            {
+                var maxTokens = Math.Clamp(_dosOptions.MaxSnowballWatchTokensPerPeer, 1, 32);
+                watchTokens = new List<string>(Math.Min(snapshot.Length - 1, maxTokens));
+                foreach (var otherId in snapshot)
+                {
+                    if (watchTokens.Count >= maxTokens) break;
+                    if (string.Equals(otherId, targetFriend.PetId, StringComparison.OrdinalIgnoreCase)) continue;
+                    var token = PacketSigner.ComputeSnowballWatchToken(targetFriend.PairSecretBase64, otherId);
+                    if (token is not null)
+                    {
+                        watchTokens.Add(token);
+                    }
+                }
+            }
+            else if (includeClearWatchTokens)
+            {
+                watchTokens = [];
+            }
+        }
+
         return new FriendPresencePayload
         {
             OwnerName = local.OwnerName, PetName = local.PetName, Appearance = local.Appearance,
             Level = local.Level, IsMusicActive = local.IsMusicActive, IsSleeping = local.IsSleeping,
             IsFocusing = local.IsFocusing,
-            TcpPort = _boundTcpPort, AppVersion = local.AppVersion
+            TcpPort = _boundTcpPort, AppVersion = local.AppVersion,
+            SnowballWatchTokens = watchTokens
         };
     }
 
@@ -280,7 +314,8 @@ public sealed partial class LanP2pTransport
         {
             return RejectAck(header.MessageId, "INVALID_PRESENCE");
         }
-        return new AckPayload { AckMessageId = header.MessageId, Accepted = true, Presence = BuildPresence() };
+        _friendsByPetId.TryGetValue(header.SenderPetId, out var senderFriend);
+        return new AckPayload { AckMessageId = header.MessageId, Accepted = true, Presence = BuildPresence(senderFriend) };
     }
 
     private bool ApplyVerifiedPresence(string petId, string ip, FriendPresencePayload presence)
@@ -310,7 +345,46 @@ public sealed partial class LanP2pTransport
             ProtocolVersion = ProtocolConstants.CurrentProtocolVersion, AppVersion = presence.AppVersion,
             Compatibility = ProtocolCompatibility.Compatible, LastSeenUtc = now
         };
+        ApplySnowballWatchTokens(petId, presence.SnowballWatchTokens);
         RaisePeersChanged();
         return true;
+    }
+
+    private void ApplySnowballWatchTokens(string watcherPetId, List<string>? tokens)
+    {
+        if (tokens is null)
+        {
+            return;
+        }
+
+        if (tokens.Count == 0)
+        {
+            _lanSnowballWatchers.TryRemove(watcherPetId, out _);
+            return;
+        }
+
+        var maxTokens = Math.Clamp(_dosOptions.MaxSnowballWatchTokensPerPeer, 1, 32);
+        var cleaned = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var token in tokens)
+        {
+            if (cleaned.Count >= maxTokens) break;
+            if (!string.IsNullOrWhiteSpace(token) && token.Length <= 32)
+            {
+                cleaned.Add(token);
+            }
+        }
+
+        if (cleaned.Count == 0)
+        {
+            _lanSnowballWatchers.TryRemove(watcherPetId, out _);
+            return;
+        }
+
+        if (_lanSnowballWatchers.Count >= 256 && !_lanSnowballWatchers.ContainsKey(watcherPetId))
+        {
+            return;
+        }
+
+        _lanSnowballWatchers[watcherPetId] = cleaned;
     }
 }

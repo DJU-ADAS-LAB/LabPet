@@ -42,6 +42,9 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
     [ObservableProperty]
     private bool _idleSnowEffectEnabled = true;
 
+    [ObservableProperty]
+    private bool _visitorSnowballWitnessEnabled = true;
+
     // 클릭 투과 집중 모드 UI 제거에 따라 관련 상태 주석 처리
     // [ObservableProperty]
     // private bool _isClickThroughEnabled;
@@ -187,6 +190,30 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
             CrashLogWriter.Write("Settings.IdleSnowSave", ex);
             SyncFromPetVm();
             GeneralStatusMessage = "눈 내림 효과 설정을 저장하지 못했습니다.";
+        }
+    }
+
+    partial void OnVisitorSnowballWitnessEnabledChanged(bool value)
+    {
+        if (_isSyncingFromPet)
+        {
+            return;
+        }
+
+        _ = ApplyVisitorSnowballWitnessSettingAsync(value);
+    }
+
+    private async Task ApplyVisitorSnowballWitnessSettingAsync(bool enabled)
+    {
+        try
+        {
+            await _petVm.ApplyVisitorSnowballWitnessAsync(enabled, persist: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            CrashLogWriter.Write("Settings.VisitorSnowballWitnessSave", ex);
+            SyncFromPetVm();
+            GeneralStatusMessage = "방문 펫 눈덩이 표시 설정을 저장하지 못했습니다.";
         }
     }
 
@@ -349,6 +376,7 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
             PetScale = PetProfile.NormalizePetScale(_petVm.PetScale);
             PetOpacity = PetDisplayLayoutHelper.NormalizeOpacity(_petVm.PetOpacity);
             IdleSnowEffectEnabled = _petVm.IdleSnowEffectEnabled;
+            VisitorSnowballWitnessEnabled = _petVm.VisitorSnowballWitnessEnabled;
             // IsClickThroughEnabled = _petVm.IsClickThroughEnabled;
             OnPropertyChanged(nameof(PetScalePercentText));
             OnPropertyChanged(nameof(PetOpacityPercentText));
@@ -364,7 +392,8 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
         if (e.PropertyName is nameof(PetWindowViewModel.IsStartupAutoRunEnabled)
             or nameof(PetWindowViewModel.PetScale)
             or nameof(PetWindowViewModel.PetOpacity)
-            or nameof(PetWindowViewModel.IdleSnowEffectEnabled))
+            or nameof(PetWindowViewModel.IdleSnowEffectEnabled)
+            or nameof(PetWindowViewModel.VisitorSnowballWitnessEnabled))
             // or nameof(PetWindowViewModel.IsClickThroughEnabled))
         {
             SyncFromPetVm();

@@ -18,7 +18,9 @@ internal sealed class SnowballActorTimeline
     private readonly Queue<Guid> _seenOrder = [];
     private readonly HashSet<Guid> _inFlight = [];
     private Guid _current;
+    private Guid? _currentTargetPetId;
     private Guid? _pending;
+    private Guid? _pendingTargetPetId;
     private double _pendingAt;
     private double _clock;
     private double _elapsed;
@@ -27,6 +29,7 @@ internal sealed class SnowballActorTimeline
     private double? _exitHoldUntil;
 
     internal SnowballActorPhase Phase { get; private set; }
+    internal Guid? CurrentTargetPetId => _currentTargetPetId;
     internal int PendingCount => _pending.HasValue ? 1 : 0;
     internal int InFlightCount => _inFlight.Count;
     internal double ThrowElapsed => Phase == SnowballActorPhase.Throwing ? _elapsed : 0;
@@ -41,23 +44,27 @@ internal sealed class SnowballActorTimeline
     };
     internal double LaughProgress => Phase == SnowballActorPhase.Laughing ? _elapsed / LaughSeconds : 0;
 
-    internal SnowballActorTimeline(Guid firstEventId, bool isVisitor)
+    internal SnowballActorTimeline(Guid firstEventId, bool isVisitor, Guid? firstTargetPetId = null)
     {
         if (firstEventId == Guid.Empty) throw new ArgumentException("Event ID is required.", nameof(firstEventId));
         _visitor = isVisitor;
         _current = firstEventId;
+        _currentTargetPetId = firstTargetPetId == Guid.Empty ? null : firstTargetPetId;
         Remember(firstEventId);
         Phase = isVisitor ? SnowballActorPhase.Throwing : SnowballActorPhase.Entering;
     }
 
     /// <summary>false일 때 수락된 연출이 아니므로 호출자는 성공으로 처리하지 않는다.</summary>
-    internal bool TryEnqueue(Guid eventId)
+    internal bool TryEnqueue(Guid eventId) => TryEnqueue(eventId, targetPetId: null);
+
+    internal bool TryEnqueue(Guid eventId, Guid? targetPetId)
     {
         ExpirePending();
         if (eventId == Guid.Empty || Phase == SnowballActorPhase.Complete
             || _seen.Contains(eventId) || _pending.HasValue) return false;
         Remember(eventId);
         _pending = eventId;
+        _pendingTargetPetId = targetPetId == Guid.Empty ? null : targetPetId;
         _pendingAt = _clock;
         if (Phase == SnowballActorPhase.Exiting)
         {
@@ -69,6 +76,15 @@ internal sealed class SnowballActorTimeline
         return true;
     }
 
+    internal void ClearWitnessPending()
+    {
+        if (_pending.HasValue && _pendingTargetPetId.HasValue)
+        {
+            _pending = null;
+            _pendingTargetPetId = null;
+        }
+    }
+
     /// <summary>
     /// 대상 숨김·방문 해제·연결 종료 시 시간표를 종료한다. 반복 호출해도 안전하다.
     /// 소유자는 실제 비행 객체·파티클과 애니메이션 오버라이드도 함께 정리해야 한다.
@@ -77,10 +93,12 @@ internal sealed class SnowballActorTimeline
     internal void Cancel()
     {
         _pending = null;
+        _pendingTargetPetId = null;
         _inFlight.Clear();
         _seen.Clear();
         _seenOrder.Clear();
         _current = Guid.Empty;
+        _currentTargetPetId = null;
         _released = false;
         SetPhase(SnowballActorPhase.Complete);
     }
@@ -183,7 +201,9 @@ internal sealed class SnowballActorTimeline
     {
         if (_pending is not { } next) return false;
         _current = next;
+        _currentTargetPetId = _pendingTargetPetId;
         _pending = null;
+        _pendingTargetPetId = null;
         _released = false;
         SetPhase(SnowballActorPhase.Throwing);
         return true;
@@ -191,7 +211,11 @@ internal sealed class SnowballActorTimeline
 
     private void ExpirePending()
     {
-        if (_pending.HasValue && _clock - _pendingAt > PendingLifetimeSeconds) _pending = null;
+        if (_pending.HasValue && _clock - _pendingAt > PendingLifetimeSeconds)
+        {
+            _pending = null;
+            _pendingTargetPetId = null;
+        }
     }
 
     private void SetPhase(SnowballActorPhase phase) { Phase = phase; _elapsed = 0; }

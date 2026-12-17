@@ -25,7 +25,11 @@ public sealed class SnowballInteractionService : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly Dictionary<string, SnowballAction> _actions = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<Guid, ReceivedWindow> _received = [];
+    private readonly Dictionary<Guid, ReceivedWindow> _witnessReceived = [];
     private readonly object _receivedLock = new();
+    private readonly object _watchLock = new();
+    private List<string> _currentVisitorPetIds = [];
+    private volatile bool _witnessEnabled = true;
     private readonly CancellationTokenSource _stop = new();
     private readonly CancellationToken _stopping;
     private readonly TimeProvider _clock;
@@ -34,8 +38,10 @@ public sealed class SnowballInteractionService : IDisposable
     private volatile bool _disposed;
 
     internal long RejectedBeforeDispatcherCount => Interlocked.Read(ref _rejectedBeforeDispatcherCount);
+    internal bool IsWitnessEnabled => _witnessEnabled;
 
     internal event EventHandler<SnowballReceivedEventArgs>? Received;
+    internal event EventHandler<SnowballWitnessReceivedEventArgs>? WitnessReceived;
     internal event EventHandler? OutgoingReady;
     internal SnowballOutgoingQueue Outgoing { get; }
     public event EventHandler<string>? InteractionRejected;
@@ -55,6 +61,7 @@ public sealed class SnowballInteractionService : IDisposable
         _stopping = _stop.Token;
         _transport.PeersChanged += OnPeersChanged;
         _transport.SnowballReceived += OnReceived;
+        _transport.SnowballWitnessReceived += OnWitnessReceived;
         if (_social is not null)
         {
             _social.StateChanged += OnSocialStateChanged;
@@ -128,7 +135,11 @@ public sealed class SnowballInteractionService : IDisposable
                 InteractionRejected?.Invoke(this, FriendOperationErrorCodes.PomodoroFocusMessage);
             }
 
-            if (!_disposed && result.Succeeded) Outgoing.Complete(id, targetId, sentAt);
+            if (!_disposed && result.Succeeded)
+            {
+                Outgoing.Complete(id, targetId, sentAt);
+                _ = NotifyWitnessAfterSendAsync(friend, id);
+            }
             return result;
         }
         catch (OperationCanceledException) when (attempt.IsCancellationRequested)
@@ -265,6 +276,124 @@ public sealed class SnowballInteractionService : IDisposable
         });
     }
 
+    internal void SetWitnessEnabled(bool enabled)
+    {
+        if (_disposed) return;
+        var changed = _witnessEnabled != enabled;
+        _witnessEnabled = enabled;
+        if (!changed) return;
+
+        IReadOnlyCollection<string> effective;
+        lock (_watchLock)
+        {
+            effective = enabled ? [.. _currentVisitorPetIds] : [];
+        }
+
+        _ = SyncWatchTargetsQuietAsync(effective);
+    }
+
+    internal Task UpdateWatchTargetsAsync(IReadOnlyCollection<string> visitorPetIds)
+    {
+        if (_disposed) return Task.CompletedTask;
+        List<string> snapshot;
+        lock (_watchLock)
+        {
+            _currentVisitorPetIds = visitorPetIds is null ? [] : [.. visitorPetIds];
+            snapshot = _witnessEnabled ? [.. _currentVisitorPetIds] : [];
+        }
+
+        return SyncWatchTargetsQuietAsync(snapshot);
+    }
+
+    private async Task SyncWatchTargetsQuietAsync(IReadOnlyCollection<string> targets)
+    {
+        try
+        {
+            await _transport.UpdateSnowballWatchTargetsAsync(targets, _stopping).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            CrashLogWriter.Write("SnowballInteraction.WatchTargets", ex);
+        }
+    }
+
+    private async Task NotifyWitnessAfterSendAsync(FriendEntry targetFriend, Guid eventId)
+    {
+        try
+        {
+            await _transport.NotifySnowballWitnessAsync(targetFriend, eventId, _stopping).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            CrashLogWriter.Write("SnowballInteraction.NotifyWitness", ex);
+        }
+    }
+
+    private void OnWitnessReceived(object? sender, SnowballWitnessReceivedEventArgs e)
+    {
+        if (_disposed || !_witnessEnabled || _dispatcher.HasShutdownStarted || _social?.IsLocalFocusing == true
+            || !Guid.TryParse(e.SenderPetId, out var senderId) || senderId == Guid.Empty
+            || !Guid.TryParse(e.TargetPetId, out var targetId) || targetId == Guid.Empty
+            || senderId == targetId
+            || e.EventId == Guid.Empty)
+        {
+            Interlocked.Increment(ref _rejectedBeforeDispatcherCount);
+            return;
+        }
+
+        if (_social is not null && (!_social.HasFriend(e.SenderPetId) || !_social.HasFriend(e.TargetPetId)))
+        {
+            Interlocked.Increment(ref _rejectedBeforeDispatcherCount);
+            return;
+        }
+
+        var receivedAt = Timestamp;
+        bool admitted;
+        lock (_receivedLock)
+        {
+            var nowTicks = Timestamp;
+            if (!_witnessReceived.TryGetValue(senderId, out var window))
+            {
+                if (_witnessReceived.Count >= MaxTrackedSenders)
+                {
+                    foreach (var kv in _witnessReceived.ToArray())
+                    {
+                        if (kv.Value.IsIdle(nowTicks, _clock))
+                        {
+                            _witnessReceived.Remove(kv.Key);
+                        }
+                    }
+                }
+
+                if (_witnessReceived.Count >= MaxTrackedSenders)
+                {
+                    Interlocked.Increment(ref _rejectedBeforeDispatcherCount);
+                    return;
+                }
+
+                _witnessReceived.Add(senderId, window = new ReceivedWindow(nowTicks));
+            }
+
+            admitted = window.TryAdmit(e.EventId, nowTicks, _clock);
+        }
+
+        if (!admitted)
+        {
+            Interlocked.Increment(ref _rejectedBeforeDispatcherCount);
+            return;
+        }
+
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed || !_witnessEnabled || _social?.IsLocalFocusing == true
+                || _clock.GetElapsedTime(receivedAt, Timestamp) > MaxDisplayDelay)
+                return;
+            WitnessReceived?.Invoke(this, e);
+        });
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -272,6 +401,7 @@ public sealed class SnowballInteractionService : IDisposable
         Outgoing.Clear();
         _transport.PeersChanged -= OnPeersChanged;
         _transport.SnowballReceived -= OnReceived;
+        _transport.SnowballWitnessReceived -= OnWitnessReceived;
         if (_social is not null)
         {
             _social.StateChanged -= OnSocialStateChanged;

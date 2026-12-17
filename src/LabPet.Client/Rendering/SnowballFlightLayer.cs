@@ -18,6 +18,7 @@ internal sealed class SnowballFlightLayer : IDisposable
     private readonly Dictionary<Guid, Flight> _flights = [];
     private bool _disposed;
     private int _incomingCount;
+    private int _witnessPhysicalCount;
     internal int Count => _flights.Count;
 
     internal SnowballFlightLayer(Canvas scene)
@@ -46,13 +47,16 @@ internal sealed class SnowballFlightLayer : IDisposable
     internal bool TryLaunchPhysical(Guid eventId, Point start, Point target, double duration, double height,
         Func<Point, SnowballFlightPlacement?> place,
         Func<Point?>? resolveTarget, Action? onImpact, Func<Point, bool>? escaped,
-        Func<(Point Destination, double Seconds)>? escapeWhenLost = null, Action? endTravel = null)
+        Func<(Point Destination, double Seconds)>? escapeWhenLost = null, Action? endTravel = null,
+        Guid senderId = default)
     {
         _scene.Dispatcher.VerifyAccess();
         if (_disposed || eventId == Guid.Empty || _flights.ContainsKey(eventId)
+            || (senderId != Guid.Empty && _witnessPhysicalCount >= 24)
             || !Valid(start) || !Valid(target)) return false;
         var visual = new SnowballFlightVisual(start, target, duration, height, place, escaped);
-        _flights.Add(eventId, new(Guid.Empty, visual, resolveTarget, onImpact, escapeWhenLost) { EndTravel = endTravel });
+        _flights.Add(eventId, new(senderId, visual, resolveTarget, onImpact, escapeWhenLost) { EndTravel = endTravel });
+        if (senderId != Guid.Empty) _witnessPhysicalCount++;
         return true;
     }
 
@@ -116,10 +120,18 @@ internal sealed class SnowballFlightLayer : IDisposable
             if (pair.Value.SenderId == senderId) Remove(pair.Key);
     }
 
+    internal void CancelWitnessFlights()
+    {
+        _scene.Dispatcher.VerifyAccess();
+        foreach (var pair in _flights.ToArray())
+            if (pair.Value.Visual.IsPhysical && pair.Value.SenderId != Guid.Empty) Remove(pair.Key);
+    }
+
     private void Remove(Guid eventId)
     {
         if (!_flights.Remove(eventId, out var flight)) return;
         if (!flight.Visual.IsPhysical) _incomingCount--;
+        else if (flight.SenderId != Guid.Empty) _witnessPhysicalCount--;
         FinishTravel(flight);
         _scene.Children.Remove(flight.Visual);
         flight.Visual.Dispose();

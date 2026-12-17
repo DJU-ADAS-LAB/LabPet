@@ -49,6 +49,9 @@ public sealed partial class LanP2pTransport : ISocialTransport
     private readonly ConcurrentDictionary<string, MusicSubscriber> _musicSubscribers = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, MusicSequenceWindow> _musicReceiveWindows = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, ControlReplayWindow> _replayWindows = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, HashSet<string>> _lanSnowballWatchers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _watchTargetsLock = new();
+    private HashSet<string> _watchedVisitorPetIds = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly BoundedSlidingRateLimiter _discoveryLimiter;
     private readonly BoundedSlidingRateLimiter _musicLimiter;
@@ -101,6 +104,7 @@ public sealed partial class LanP2pTransport : ISocialTransport
     public event EventHandler<QuickReactionReceivedEventArgs>? QuickReactionReceived;
     public event EventHandler<PetInteractionReceivedEventArgs>? PetInteractionReceived;
     public event EventHandler<SnowballReceivedEventArgs>? SnowballReceived;
+    public event EventHandler<SnowballWitnessReceivedEventArgs>? SnowballWitnessReceived;
     public event EventHandler<MusicFrameReceivedEventArgs>? MusicFrameReceived;
     public event EventHandler<MusicFollowStateChangedEventArgs>? MusicFollowStateChanged;
     public event EventHandler<GameEventReceivedEventArgs>? GameEventReceived;
@@ -249,6 +253,7 @@ public sealed partial class LanP2pTransport : ISocialTransport
             _musicLimiter.Clear();
             _tcpRequestLimiter.Clear();
             _featureLimiter.Clear();
+            _lanSnowballWatchers.Clear();
             lock (_peersChangedLock)
             {
                 _peersChangedPending = false;
@@ -350,6 +355,14 @@ public sealed partial class LanP2pTransport : ISocialTransport
                 _replayWindows.TryRemove(petId, out _);
                 _musicSubscribers.TryRemove(petId, out _);
                 _musicReceiveWindows.TryRemove(petId, out _);
+                _lanSnowballWatchers.TryRemove(petId, out _);
+            }
+        }
+        foreach (var watcherId in _lanSnowballWatchers.Keys)
+        {
+            if (!friendsByPetId.ContainsKey(watcherId))
+            {
+                _lanSnowballWatchers.TryRemove(watcherId, out _);
             }
         }
 
@@ -385,6 +398,7 @@ public sealed partial class LanP2pTransport : ISocialTransport
         _replayWindows.TryRemove(cleanId, out _);
         _musicSubscribers.TryRemove(cleanId, out _);
         _musicReceiveWindows.TryRemove(cleanId, out _);
+        _lanSnowballWatchers.TryRemove(cleanId, out _);
         _presenceInFlight.TryRemove(cleanId, out _);
         _presenceResendPending.TryRemove(cleanId, out _);
         ClearPairingsForPeer(cleanId);
@@ -473,6 +487,150 @@ public sealed partial class LanP2pTransport : ISocialTransport
         return SendFriendControlPacketDetailedAsync(friend, PacketType.PetInteraction,
             new PetInteractionPayload { InteractionType = PetInteractionPayload.SnowballType, EventId = eventId.ToString("N") },
             cancellationToken);
+    }
+
+    public async Task UpdateSnowballWatchTargetsAsync(
+        IReadOnlyCollection<string> visitorPetIds,
+        CancellationToken cancellationToken = default)
+    {
+        var maxTargets = Math.Clamp(_dosOptions.MaxSnowballWatchTokensPerPeer + 1, 2, 32);
+        var nextSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (visitorPetIds is not null)
+        {
+            foreach (var raw in visitorPetIds)
+            {
+                if (nextSet.Count >= maxTargets) break;
+                if (Guid.TryParse(raw, out var guid) && guid != Guid.Empty
+                    && !string.Equals(guid.ToString("D"), _localPetId, StringComparison.OrdinalIgnoreCase))
+                {
+                    nextSet.Add(guid.ToString("D"));
+                }
+            }
+        }
+
+        // 방문 펫이 2마리 미만이면 방문 펫 간 눈덩이 관전 대상이 없으므로 등록을 비운다.
+        if (nextSet.Count < 2)
+        {
+            nextSet.Clear();
+        }
+
+        HashSet<string> affected;
+        lock (_watchTargetsLock)
+        {
+            if (_watchedVisitorPetIds.SetEquals(nextSet))
+            {
+                return;
+            }
+
+            affected = new HashSet<string>(_watchedVisitorPetIds, StringComparer.OrdinalIgnoreCase);
+            affected.UnionWith(nextSet);
+            _watchedVisitorPetIds = nextSet;
+        }
+
+        if (!IsRunning || affected.Count == 0)
+        {
+            return;
+        }
+
+        var tasks = new List<Task>(affected.Count);
+        foreach (var peerId in affected)
+        {
+            if (!_friendsByPetId.TryGetValue(peerId, out var friend)
+                || !_peers.TryGetValue(peerId, out var peer)
+                || !PetInteractionPayload.SupportsSnowballWitness(peer.AppVersion)
+                || !TryResolveFriendEndpoint(friend, out var ip, out var port))
+            {
+                continue;
+            }
+
+            var payload = BuildPresence(friend, includeClearWatchTokens: true);
+            tasks.Add(SendWatchSyncQuietAsync(friend, ip, port, payload, cancellationToken));
+        }
+
+        if (tasks.Count > 0)
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+    }
+
+    public async Task NotifySnowballWitnessAsync(
+        FriendEntry targetFriend,
+        Guid eventId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsRunning || _localPresence.IsFocusing || targetFriend is null
+            || eventId == Guid.Empty || !Guid.TryParse(targetFriend.PetId, out var targetGuid) || targetGuid == Guid.Empty)
+        {
+            return;
+        }
+
+        var targetNormalized = targetGuid.ToString("D");
+        var maxFanout = Math.Clamp(_dosOptions.MaxSnowballWitnessFanout, 1, 32);
+        var tasks = new List<Task>();
+
+        foreach (var kv in _lanSnowballWatchers)
+        {
+            if (tasks.Count >= maxFanout) break;
+            var watcherPetId = kv.Key;
+            if (string.Equals(watcherPetId, targetNormalized, StringComparison.OrdinalIgnoreCase)
+                || !_friendsByPetId.TryGetValue(watcherPetId, out var watcherFriend)
+                || string.IsNullOrWhiteSpace(watcherFriend.PairSecretBase64)
+                || !_peers.TryGetValue(watcherPetId, out var watcherPeer)
+                || !PetInteractionPayload.SupportsSnowballWitness(watcherPeer.AppVersion)
+                || !TryResolveFriendEndpoint(watcherFriend, out var ip, out var port))
+            {
+                continue;
+            }
+
+            var expectedToken = PacketSigner.ComputeSnowballWatchToken(watcherFriend.PairSecretBase64, targetNormalized);
+            if (expectedToken is null || !kv.Value.Contains(expectedToken))
+            {
+                continue;
+            }
+
+            var payload = new PetInteractionPayload
+            {
+                InteractionType = PetInteractionPayload.SnowballWitnessType,
+                EventId = eventId.ToString("N"),
+                TargetPetId = targetNormalized
+            };
+            tasks.Add(SendSnowballWitnessQuietAsync(watcherFriend, ip, port, payload, cancellationToken));
+        }
+
+        if (tasks.Count > 0)
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+    }
+
+    private async Task SendWatchSyncQuietAsync(FriendEntry friend, string ip, int port, FriendPresencePayload payload, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            await SendControlPacketAsync(ip, port, PacketType.PresenceSync, payload,
+                friend.PairSecretBase64, timeout.Token, friend.PetId).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 오프라인·일시 실패는 다음 프레즌스 동기화에서 자동 복구된다.
+        }
+    }
+
+    private async Task SendSnowballWitnessQuietAsync(FriendEntry watcher, string ip, int port, PetInteractionPayload payload, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            await SendControlPacketAsync(ip, port, PacketType.PetInteraction, payload,
+                watcher.PairSecretBase64, timeout.Token, watcher.PetId).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 관전 알림 실패는 본 1:1 눈덩이 전송에 영향을 주지 않는다.
+        }
     }
 
     public async Task<bool> SendPetInteractionAsync(FriendEntry friend, string interactionType, CancellationToken cancellationToken = default)
@@ -907,6 +1065,7 @@ public sealed partial class LanP2pTransport : ISocialTransport
                 if (_peers.TryRemove(kv.Key, out _))
                 {
                     _musicSubscribers.TryRemove(kv.Key, out _);
+                    _lanSnowballWatchers.TryRemove(kv.Key, out _);
                     removedCount++;
                 }
             }

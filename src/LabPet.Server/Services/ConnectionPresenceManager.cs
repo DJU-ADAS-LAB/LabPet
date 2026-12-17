@@ -30,6 +30,7 @@ public sealed class ConnectionPresenceManager(ServerOptions options)
     private readonly Dictionary<string, OnlinePetSession> _sessionsByPetId = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _petIdByConnectionId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> _musicSubscribersByHost = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HashSet<string>> _snowballWatchTargetsByWatcher = new(StringComparer.OrdinalIgnoreCase);
 
     public int OnlinePetCount
     {
@@ -159,9 +160,14 @@ public sealed class ConnectionPresenceManager(ServerOptions options)
 
             _sessionsByPetId.Remove(petId);
             _musicSubscribersByHost.Remove(petId);
+            _snowballWatchTargetsByWatcher.Remove(petId);
             foreach (var followers in _musicSubscribersByHost.Values)
             {
                 followers.Remove(petId);
+            }
+            foreach (var watched in _snowballWatchTargetsByWatcher.Values)
+            {
+                watched.Remove(petId);
             }
 
             return (petId, true);
@@ -364,7 +370,113 @@ public sealed class ConnectionPresenceManager(ServerOptions options)
                     _musicSubscribersByHost.Remove(petB);
                 }
             }
+
+            if (_snowballWatchTargetsByWatcher.TryGetValue(petA, out var watchA))
+            {
+                watchA.Remove(petB);
+                if (watchA.Count < 2)
+                {
+                    _snowballWatchTargetsByWatcher.Remove(petA);
+                }
+            }
+
+            if (_snowballWatchTargetsByWatcher.TryGetValue(petB, out var watchB))
+            {
+                watchB.Remove(petA);
+                if (watchB.Count < 2)
+                {
+                    _snowballWatchTargetsByWatcher.Remove(petB);
+                }
+            }
         }
+    }
+
+    public void UpdateSnowballWatchTargets(string watcherPetId, IReadOnlyCollection<string> targetPetIds, int maxTargets)
+    {
+        var cap = Math.Clamp(maxTargets, 2, 32);
+        var next = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in targetPetIds)
+        {
+            if (next.Count >= cap) break;
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var trimmed = raw.Trim();
+            if (!string.Equals(trimmed, watcherPetId, StringComparison.OrdinalIgnoreCase))
+            {
+                next.Add(trimmed);
+            }
+        }
+
+        lock (_lock)
+        {
+            if (next.Count < 2 || !_sessionsByPetId.ContainsKey(watcherPetId))
+            {
+                _snowballWatchTargetsByWatcher.Remove(watcherPetId);
+            }
+            else
+            {
+                _snowballWatchTargetsByWatcher[watcherPetId] = next;
+            }
+        }
+    }
+
+    public IReadOnlyList<string> GetSnowballWitnessObserverConnectionIds(
+        string senderPetId,
+        string targetPetId,
+        IdentityRegistryStore registry,
+        int maxObservers)
+    {
+        var cap = Math.Clamp(maxObservers, 1, 64);
+        List<string> candidates;
+        lock (_lock)
+        {
+            if (_snowballWatchTargetsByWatcher.Count == 0)
+            {
+                return [];
+            }
+
+            candidates = [];
+            foreach (var (watcherId, targets) in _snowballWatchTargetsByWatcher)
+            {
+                if (string.Equals(watcherId, senderPetId, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(watcherId, targetPetId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (targets.Contains(senderPetId) && targets.Contains(targetPetId))
+                {
+                    candidates.Add(watcherId);
+                }
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            return [];
+        }
+
+        var connIds = new List<string>();
+        var matchedObservers = 0;
+        foreach (var watcherId in candidates)
+        {
+            if (matchedObservers >= cap) break;
+            if (!registry.AreMutualFriends(watcherId, senderPetId)
+                || !registry.AreMutualFriends(watcherId, targetPetId))
+            {
+                continue;
+            }
+
+            lock (_lock)
+            {
+                if (_sessionsByPetId.TryGetValue(watcherId, out var session) && session.ConnectionIds.Count > 0)
+                {
+                    connIds.AddRange(session.ConnectionIds);
+                    matchedObservers++;
+                }
+            }
+        }
+
+        return connIds;
     }
 
     public bool IsMusicFollower(string hostPetId, string followerPetId)

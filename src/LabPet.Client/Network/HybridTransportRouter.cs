@@ -58,6 +58,7 @@ public sealed class HybridTransportRouter : ISocialTransport
     private readonly BoundedEventDedup _pairingOutcomeDedup = new(256, TimeSpan.FromSeconds(30));
     private readonly BoundedEventDedup _gameEventDedup = new(512, TimeSpan.FromMilliseconds(1200));
     private readonly BoundedEventDedup _snowballEventDedup = new(512, TimeSpan.FromSeconds(30));
+    private readonly BoundedEventDedup _snowballWitnessDedup = new(512, TimeSpan.FromSeconds(30));
     private readonly BoundedSlidingRateLimiter _quickReactionReceiveLimiter = new(512);
 
     internal LanP2pTransport LanTransport => _lan;
@@ -84,6 +85,7 @@ public sealed class HybridTransportRouter : ISocialTransport
     public event EventHandler<QuickReactionReceivedEventArgs>? QuickReactionReceived;
     public event EventHandler<PetInteractionReceivedEventArgs>? PetInteractionReceived;
     public event EventHandler<SnowballReceivedEventArgs>? SnowballReceived;
+    public event EventHandler<SnowballWitnessReceivedEventArgs>? SnowballWitnessReceived;
     public event EventHandler<MusicFrameReceivedEventArgs>? MusicFrameReceived;
     public event EventHandler<MusicFollowStateChangedEventArgs>? MusicFollowStateChanged;
     public event EventHandler<GameEventReceivedEventArgs>? GameEventReceived;
@@ -323,6 +325,28 @@ public sealed class HybridTransportRouter : ISocialTransport
     public Task<TransportSendResult> SendSnowballDetailedAsync(FriendEntry friend, Guid eventId, CancellationToken cancellationToken = default)
         => SendRoutedDetailedAsync(friend, transport => transport.SendSnowballDetailedAsync(friend, eventId, cancellationToken));
 
+    public Task UpdateSnowballWatchTargetsAsync(IReadOnlyCollection<string> visitorPetIds, CancellationToken cancellationToken = default)
+        => Task.WhenAll(
+            SafeRunAsync(() => _lan.UpdateSnowballWatchTargetsAsync(visitorPetIds, cancellationToken)),
+            SafeRunAsync(() => _gcp.UpdateSnowballWatchTargetsAsync(visitorPetIds, cancellationToken)));
+
+    public Task NotifySnowballWitnessAsync(FriendEntry targetFriend, Guid eventId, CancellationToken cancellationToken = default)
+        => Task.WhenAll(
+            SafeRunAsync(() => _lan.NotifySnowballWitnessAsync(targetFriend, eventId, cancellationToken)),
+            SafeRunAsync(() => _gcp.NotifySnowballWitnessAsync(targetFriend, eventId, cancellationToken)));
+
+    private static async Task SafeRunAsync(Func<Task> action)
+    {
+        try
+        {
+            await action().ConfigureAwait(false);
+        }
+        catch
+        {
+            // 한쪽 경로의 관전 동기화·전파 실패가 다른 경로를 중단시키지 않는다.
+        }
+    }
+
     public async Task<bool> SendPetInteractionAsync(FriendEntry friend, string interactionType, CancellationToken cancellationToken = default)
         => (await SendPetInteractionDetailedAsync(friend, interactionType, cancellationToken).ConfigureAwait(false)).Succeeded;
 
@@ -515,6 +539,7 @@ public sealed class HybridTransportRouter : ISocialTransport
         source.QuickReactionReceived += OnSourceQuickReactionReceived;
         source.PetInteractionReceived += OnSourcePetInteractionReceived;
         source.SnowballReceived += OnSourceSnowballReceived;
+        source.SnowballWitnessReceived += OnSourceSnowballWitnessReceived;
         source.MusicFrameReceived += OnSourceMusicFrameReceived;
         source.MusicFollowStateChanged += OnSourceMusicFollowStateChanged;
         source.GameEventReceived += OnSourceGameEventReceived;
@@ -532,6 +557,7 @@ public sealed class HybridTransportRouter : ISocialTransport
         source.QuickReactionReceived -= OnSourceQuickReactionReceived;
         source.PetInteractionReceived -= OnSourcePetInteractionReceived;
         source.SnowballReceived -= OnSourceSnowballReceived;
+        source.SnowballWitnessReceived -= OnSourceSnowballWitnessReceived;
         source.MusicFrameReceived -= OnSourceMusicFrameReceived;
         source.MusicFollowStateChanged -= OnSourceMusicFollowStateChanged;
         source.GameEventReceived -= OnSourceGameEventReceived;
@@ -613,6 +639,14 @@ public sealed class HybridTransportRouter : ISocialTransport
         if (_snowballEventDedup.TryAccept($"snow|{e.SenderPetId}|{e.EventId:N}"))
         {
             SnowballReceived?.Invoke(this, e);
+        }
+    }
+
+    private void OnSourceSnowballWitnessReceived(object? sender, SnowballWitnessReceivedEventArgs e)
+    {
+        if (_snowballWitnessDedup.TryAccept($"snowwit|{e.SenderPetId}|{e.TargetPetId}|{e.EventId:N}"))
+        {
+            SnowballWitnessReceived?.Invoke(this, e);
         }
     }
 

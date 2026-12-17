@@ -64,4 +64,39 @@ public static class PacketSigner
             return false;
         }
     }
+
+    /// <summary>
+    /// LAN 방문 펫 관전 구독에서 비친구 PetId 노출 없이 대상 일치를 확인하기 위한
+    /// 16바이트 블라인드 HMAC-SHA256 토큰(Base64)을 생성한다.
+    /// </summary>
+    public static string? ComputeSnowballWatchToken(string? pairSecretBase64, string? targetPetId)
+    {
+        if (string.IsNullOrWhiteSpace(pairSecretBase64)
+            || !Guid.TryParse(targetPetId, out var targetGuid)
+            || targetGuid == Guid.Empty)
+        {
+            return null;
+        }
+
+        byte[] keyBytes;
+        try
+        {
+            keyBytes = Convert.FromBase64String(pairSecretBase64);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+
+        try
+        {
+            var data = Encoding.UTF8.GetBytes($"snow_watch|{targetGuid:N}");
+            var hash = HMACSHA256.HashData(keyBytes, data);
+            return Convert.ToBase64String(hash, 0, 16);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(keyBytes);
+        }
+    }
 }

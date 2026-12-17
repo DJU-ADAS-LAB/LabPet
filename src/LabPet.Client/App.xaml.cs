@@ -202,9 +202,12 @@ public partial class App : Application
             petId => _visitorWindows.GetValueOrDefault(petId),
             _snowballs.Outgoing);
         social.StateChanged += OnSnowballSocialStateChanged;
+        _snowballs.SetWitnessEnabled(profile.VisitorSnowballWitnessEnabled);
         _snowballs.Received += OnSnowballReceived;
+        _snowballs.WitnessReceived += OnSnowballWitnessReceived;
         _snowballs.OutgoingReady += OnSnowballOutgoingReady;
         _snowballs.InteractionRejected += (_, msg) => Dispatcher.BeginInvoke(() => petVm.ShowBubble(msg, 2400));
+        petVm.VisitorSnowballWitnessEnabledChanged += OnVisitorSnowballWitnessEnabledChanged;
 
         var pomodoro = _serviceProvider.GetRequiredService<PomodoroTimerService>();
         _desktopSnow = new DesktopSnowCoordinator(
@@ -225,6 +228,9 @@ public partial class App : Application
 
     internal bool TryReceiveSnowball(Guid senderPetId, Guid eventId, LabPet.Shared.Models.PetAppearance appearance)
         => _snowballScene?.TryReceive(senderPetId, eventId, appearance) == true;
+
+    internal bool TryReceiveWitnessSnowball(Guid senderPetId, Guid targetPetId, Guid eventId)
+        => _snowballScene?.TryReceiveWitness(senderPetId, targetPetId, eventId) == true;
 
     private void OnGrowthRecoveryEntered(object? sender, LabPet.Shared.Models.PetProfile profile)
     {
@@ -248,6 +254,27 @@ public partial class App : Application
         if (friend is null) return;
         var peer = social.DiscoveredPeers.FirstOrDefault(p => string.Equals(p.PetId, e.SenderPetId, StringComparison.OrdinalIgnoreCase));
         TryReceiveSnowball(petId, e.EventId, peer?.Appearance ?? friend.CachedAppearance);
+    }
+
+    private void OnSnowballWitnessReceived(object? sender, SnowballWitnessReceivedEventArgs e)
+    {
+        if (_snowballScene is null || _snowballs is not { IsWitnessEnabled: true }
+            || !Guid.TryParse(e.SenderPetId, out var senderId)
+            || !Guid.TryParse(e.TargetPetId, out var targetId))
+        {
+            return;
+        }
+
+        TryReceiveWitnessSnowball(senderId, targetId, e.EventId);
+    }
+
+    private void OnVisitorSnowballWitnessEnabledChanged(object? sender, bool enabled)
+    {
+        _snowballs?.SetWitnessEnabled(enabled);
+        if (!enabled)
+        {
+            _snowballScene?.CancelWitnessThrows();
+        }
     }
 
     private void OnSnowballSocialStateChanged(object? sender, EventArgs e)
@@ -339,6 +366,7 @@ public partial class App : Application
         _visitorWindows[friend.PetId] = visitor;
         visitor.Show();
         _snowballScene?.PromoteVisitor(friend.PetId, visitor);
+        _ = _snowballs?.UpdateWatchTargetsAsync(_visitorWindows.Keys);
         visitor.ShowVisitorBubble("놀러 왔어!", 2200);
         petVm.NotifyVisitorStateChanged();
     }
@@ -376,6 +404,7 @@ public partial class App : Application
         }
 
         _snowballScene?.RemoveVisitor(petId);
+        _ = _snowballs?.UpdateWatchTargetsAsync(_visitorWindows.Keys);
         _serviceProvider?.GetRequiredService<PetWindowViewModel>().NotifyVisitorStateChanged();
     }
 
@@ -403,6 +432,7 @@ public partial class App : Application
         if (_snowballs is not null)
         {
             _snowballs.Received -= OnSnowballReceived;
+            _snowballs.WitnessReceived -= OnSnowballWitnessReceived;
             _snowballs.OutgoingReady -= OnSnowballOutgoingReady;
         }
         _snowballs = null;

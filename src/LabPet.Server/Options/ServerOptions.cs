@@ -62,6 +62,10 @@ public sealed class ServerOptions
     public int MaxPendingFriendRequestsPerSender { get; set; } = 20;
     public int MessagePer10Seconds { get; set; } = 20;
     public int InteractionPer10Seconds { get; set; } = 12;
+    public int SnowballWitnessPer10Seconds { get; set; } = 12;
+    public int SnowballWatchUpdatePerMinute { get; set; } = 20;
+    public int MaxSnowballWatchTargetsPerPet { get; set; } = 12;
+    public int MaxSnowballWitnessFanout { get; set; } = 16;
     public int GameEventPer10Seconds { get; set; } = 45;
     public int MusicControlPer10Seconds { get; set; } = 15;
 
