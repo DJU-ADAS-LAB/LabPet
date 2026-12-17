@@ -177,7 +177,7 @@ public sealed class LanDosProtectionTests : IDisposable
         var opts = new LanDosProtectionOptions
         {
             MaxUnauthenticatedPeers = 4,
-            UnauthenticatedPeerTtlSeconds = 1,
+            UnauthenticatedPeerTtlSeconds = 2,
             PeersChangedMinIntervalMs = 200
         };
 
@@ -205,7 +205,12 @@ public sealed class LanDosProtectionTests : IDisposable
         };
 
         var peersChangedCount = 0;
-        observer.PeersChanged += (_, _) => Interlocked.Increment(ref peersChangedCount);
+        IReadOnlyList<PeerSnapshot>? lastPeersEvent = null;
+        observer.PeersChanged += (_, peers) =>
+        {
+            Volatile.Write(ref lastPeersEvent, peers);
+            Interlocked.Increment(ref peersChangedCount);
+        };
 
         await friendNode.StartAsync(friendProfile, [reverseFriend]);
         await observer.StartAsync(observerProfile, [friendEntry]);
@@ -245,10 +250,12 @@ public sealed class LanDosProtectionTests : IDisposable
         Assert.Equal(4, snapshotAfterFlood.Count(p => !p.IsFriend));
         Assert.Contains(snapshotAfterFlood, p => p.PetId == friendProfile.PetId && p.IsFriend);
 
-        // 디바운스 안정화 대기 후 동일 내용 HELLO 10회 재수신 -> UI 갱신 이벤트 재발행 없음
-        await Task.Delay(260);
+        // 미인증 4건 유입에 대한 디바운스 이벤트가 실제 전달될 때까지 기다린 뒤 중복 HELLO 10회 재수신 시 재발행 없음을 검증
+        await WaitUntilAsync(
+            () => Volatile.Read(ref lastPeersEvent)?.Count(p => !p.IsFriend) == 4,
+            TimeSpan.FromSeconds(2));
         var countBeforeDuplicates = Volatile.Read(ref peersChangedCount);
-        Assert.True(countBeforeDuplicates - countAfterFriend <= 3);
+        Assert.InRange(countBeforeDuplicates - countAfterFriend, 1, 3);
 
         for (var i = 0; i < 10; i++)
         {
@@ -263,11 +270,11 @@ public sealed class LanDosProtectionTests : IDisposable
             }, "192.0.2.50", CancellationToken.None);
         }
 
-        await Task.Delay(240);
+        await Task.Delay(300);
         Assert.Equal(countBeforeDuplicates, Volatile.Read(ref peersChangedCount));
 
-        // 1.25초 경과 후 TTL 만료 정리 -> 미인증 피어는 제거되고 친구(10초 TTL)는 유지
-        await Task.Delay(1050);
+        // 2초 TTL 만료 정리 -> 미인증 피어는 제거되고 친구(10초 TTL)는 유지
+        await Task.Delay(2100);
         var pruned = observer.PruneStalePeers();
         Assert.Equal(4, pruned);
 
